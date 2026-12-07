@@ -55,7 +55,10 @@ const stubs = {
   },
   'a-skeleton': { template: '<div class="skeleton-card" />' },
   'a-skeleton-button': { template: '<div class="skeleton-select" />' },
-  ModelManagerModal: { template: '<div />' },
+  ModelManagerModal: {
+    props: ['open', 'state'],
+    template: '<div class="manager" :data-open="open" />'
+  },
   ProviderCatalogModal: { template: '<div />' },
   // 套餐卡片一挂上就要走 IPC 问状态
   CreatorPlanCard: { template: '<div class="plan-card-stub" />' }
@@ -118,6 +121,9 @@ function stubAiProviderApi(overrides: Record<string, unknown> = {}): void {
     aiProvider: {
       getSettings: vi.fn(() => new Promise<SettingsView>(() => {})),
       catalog: vi.fn(async () => []),
+      linkPreview: vi.fn(async () => null),
+      linkDismiss: vi.fn(async () => {}),
+      onLink: vi.fn(() => () => {}),
       ...overrides
     }
   } as unknown as typeof window.api
@@ -189,7 +195,9 @@ describe('AIProviderSettings 的首屏加载', () => {
     await flushPromises()
 
     expect(wrapper.find('.provider-banner').exists()).toBe(true)
-    expect(wrapper.text()).toContain('暂无服务商')
+    // 空态就是「添加服务商」那张卡，不再另配一句「暂无服务商」
+    expect(wrapper.find('.source-add').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('暂无服务商')
     // 真的没配就是不回落角色的真用不了，徽标该出现还是要出现
     expect(wrapper.findAll('.role-missing').length).toBeGreaterThan(0)
   })
@@ -558,5 +566,85 @@ describe('实时语音没绑时的那一行', () => {
     const row = realtimeRow(wrapper)
     expect(row).toContain('语音通话不可用')
     expect(row).not.toContain('通话由主模型应答')
+  })
+})
+
+describe('网页链接带来的 Key（unrealbox://add-provider）', () => {
+  const preview = {
+    groups: [
+      {
+        providerId: 'uebox-claude',
+        displayName: 'UEBox Claude',
+        protocol: 'anthropic-messages',
+        models: ['claude-opus-5-5'],
+        existing: false
+      },
+      {
+        providerId: 'uebox',
+        displayName: 'UEBox',
+        protocol: 'openai-completions',
+        models: ['deepseek-flash', 'gpt-6-sol'],
+        existing: true
+      }
+    ]
+  }
+  const linkStubs = {
+    ...stubs,
+    AppModal: {
+      props: ['open', 'okText'],
+      emits: ['ok', 'cancel'],
+      template:
+        '<div v-if="open" class="link-modal"><slot /><button class="modal-ok" @click="$emit(\'ok\')">{{ okText }}</button><button class="modal-cancel" @click="$emit(\'cancel\')" /></div>'
+    }
+  }
+  const mountWithModal = (): ReturnType<typeof mount> =>
+    mount(AIProviderSettings, { global: { stubs: linkStubs } })
+
+  it('按协议列出要加的来源，点「添加」才写入，然后打开第一个', async () => {
+    const apply = vi.fn(async () => ({ ok: true, data: ['uebox-claude', 'uebox'] }))
+    stubAiProviderApi({
+      getSettings: vi.fn(async () => loadedSettings),
+      linkPreview: vi.fn(async () => ({ ok: true, data: preview })),
+      linkApply: apply
+    })
+    const wrapper = mountWithModal()
+    await flushPromises()
+
+    const modal = wrapper.find('.link-modal')
+    expect(modal.text()).toContain('UEBox Claude')
+    expect(modal.text()).toContain('Anthropic')
+    expect(modal.text()).toContain('OpenAI')
+    expect(apply).not.toHaveBeenCalled()
+
+    await wrapper.find('.modal-ok').trigger('click')
+    await flushPromises()
+    expect(apply).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.link-modal').exists()).toBe(false)
+    expect(wrapper.find('.manager').attributes('data-open')).toBe('true')
+  })
+
+  it('取消：让主进程丢掉这把 Key，不写入', async () => {
+    const apply = vi.fn()
+    const dismiss = vi.fn(async () => {})
+    stubAiProviderApi({
+      getSettings: vi.fn(async () => loadedSettings),
+      linkPreview: vi.fn(async () => ({ ok: true, data: preview })),
+      linkApply: apply,
+      linkDismiss: dismiss
+    })
+    const wrapper = mountWithModal()
+    await flushPromises()
+    await wrapper.find('.modal-cancel').trigger('click')
+    await flushPromises()
+    expect(dismiss).toHaveBeenCalledTimes(1)
+    expect(apply).not.toHaveBeenCalled()
+  })
+
+  it('没有链接时什么都不开', async () => {
+    stubAiProviderApi({ getSettings: vi.fn(async () => loadedSettings) })
+    const wrapper = mountWithModal()
+    await flushPromises()
+    expect(wrapper.find('.link-modal').exists()).toBe(false)
+    expect(wrapper.find('.manager').attributes('data-open')).toBe('false')
   })
 })

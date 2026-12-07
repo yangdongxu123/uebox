@@ -5,7 +5,7 @@ import { MINI_CHAT_SETTINGS_ENABLED } from '../../../../../shared/miniChatPrefer
  * 原型风格：玻璃面板 + 顶部Header + 内容区
  */
 import { ref, computed, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import PreferencesSidebar from './components/PreferencesSidebar.vue'
 import ProfileGeneral from './panels/ProfileGeneral.vue'
@@ -19,11 +19,15 @@ import ProfileTools from './panels/ProfileTools.vue'
 import ProfileUsage from './panels/Usage/ProfileUsage.vue'
 import ProfileTeam from './panels/ProfileTeam.vue'
 import AIProviderSettings from './panels/AIProviders/AIProviderSettings.vue'
+import SimpleModelSettings from './panels/AIProviders/SimpleModelSettings.vue'
+import AppSegmented from '@renderer/components/AppSegmented.vue'
+import { useModelConfigMode } from './panels/AIProviders/useModelConfigMode'
 import AgentV3DebugPanel from './panels/AgentV3Debug/AgentV3DebugPanel.vue'
 import McpSettings from './panels/Mcp/McpSettings.vue'
 import ProfileProject from './panels/ProfileProject.vue'
 import ProfilePlugin from './panels/ProfilePlugin.vue'
 import ProfileCli from './panels/ProfileCli.vue'
+import RemoteAccess from './panels/RemoteAccess.vue'
 import ProfileObjectStorage from './panels/ProfileObjectStorage.vue'
 import ProfileAsset from './panels/ProfileAsset.vue'
 import ProfileNotebook from './panels/ProfileNotebook.vue'
@@ -37,16 +41,16 @@ const { t } = useI18n()
 
 // 当前激活的菜单 key
 const activeKey = ref<string>('general')
+/** 「模型」页用精简还是高级界面，页头右上角切换 */
+const modelConfig = useModelConfigMode()
+const MODEL_CONFIG_MODES = ['simple', 'advanced'] as const
 const route = useRoute()
+const router = useRouter()
 
 /**
- * 页面标题和描述配置。
- *
- * `descKey` 是可选的：页名本身已经说清楚的页面（常规、外观、快捷键、录屏、资产）
- * 不写副标题。原先每页都硬凑一句，凑出来的是「管理应用通用设置」这类空话，
- * 占着每页顶部最贵的位置却不提供任何信息。
+ * 页面标题配置。标题下不放说明段：页名已经说清楚这一页是什么。
  */
-const pageHeaders: Record<string, { titleKey: string; descKey?: string }> = {
+const pageHeaders: Record<string, { titleKey: string }> = {
   general: {
     titleKey: 'profile.general.title'
   },
@@ -60,65 +64,56 @@ const pageHeaders: Record<string, { titleKey: string; descKey?: string }> = {
     titleKey: 'profile.ai.title'
   },
   personalization: {
-    titleKey: 'profile.personalization.title',
-    descKey: 'profile.personalization.description'
+    titleKey: 'profile.personalization.title'
   },
   skills: {
     titleKey: 'profile.skills.title'
   },
   experience: {
-    titleKey: 'profile.experience.title',
-    descKey: 'profile.experience.description'
+    titleKey: 'profile.experience.title'
   },
   tools: {
-    titleKey: 'profile.tools.title',
-    descKey: 'profile.tools.description'
+    titleKey: 'profile.tools.title'
   },
   usage: {
-    titleKey: 'profile.usage.title',
-    descKey: 'profile.usage.description'
+    titleKey: 'profile.usage.title'
   },
   models: {
     titleKey: 'profile.models.title'
   },
   team: {
-    titleKey: 'profile.team.title',
-    descKey: 'profile.team.description'
+    titleKey: 'profile.team.title'
   },
-  // 面板里已经有「对外暴露虚幻引擎能力」这个小标题，页面 Header 用
-  // client 的标题会在同一屏出现两次一模一样的文字（上一版就是这样）。
+  // 面板里每一节都有自己的小标题，页面标题与左栏一致即可
   mcp: {
-    titleKey: 'mcp.client.title',
-    descKey: 'mcp.client.shortDescription'
+    titleKey: 'profile.menu.mcp'
   },
   agentV3Debug: {
-    titleKey: 'agentV3Debug.title',
-    descKey: 'agentV3Debug.description'
+    titleKey: 'profile.menu.agentV3Debug'
   },
   project: {
-    titleKey: 'profile.project.title'
+    titleKey: 'profile.menu.project'
   },
   plugin: {
-    titleKey: 'profile.plugin.title',
-    descKey: 'profile.plugin.description'
+    titleKey: 'profile.plugin.title'
   },
   cli: {
-    titleKey: 'profile.cli.title',
-    descKey: 'profile.cli.description'
+    titleKey: 'profile.cli.title'
+  },
+  remote: {
+    titleKey: 'profile.menu.remote'
   },
   objectStorage: {
     titleKey: 'profile.objectStorage.title'
   },
   asset: {
-    titleKey: 'profile.asset.title'
+    titleKey: 'profile.menu.asset'
   },
   notebook: {
-    titleKey: 'profile.notebook.title',
-    descKey: 'profile.notebook.description'
+    titleKey: 'profile.notebook.title'
   },
   namingRules: {
-    titleKey: 'profile.namingRules.title',
-    descKey: 'profile.namingRules.description'
+    titleKey: 'profile.namingRules.title'
   },
   screenRecorder: {
     titleKey: 'profile.screenRecorder.title'
@@ -130,8 +125,7 @@ const pageHeaders: Record<string, { titleKey: string; descKey?: string }> = {
     titleKey: 'profile.voice.title'
   },
   about: {
-    titleKey: 'profile.about.title',
-    descKey: 'profile.about.description'
+    titleKey: 'profile.about.title'
   }
 }
 
@@ -141,15 +135,6 @@ const pageHeaders: Record<string, { titleKey: string; descKey?: string }> = {
 const currentTitle = computed(() => {
   const header = pageHeaders[activeKey.value]
   return header ? t(header.titleKey) : ''
-})
-
-/**
- * 当前页面描述。没配 `descKey` 就返回空串，模板那边整个 <p> 都不渲染 ——
- * 留一个空段落会在标题下方撑出一条对不上任何东西的空隙
- */
-const currentDesc = computed(() => {
-  const header = pageHeaders[activeKey.value]
-  return header?.descKey ? t(header.descKey) : ''
 })
 
 // 监听路由参数，支持从外部跳转到特定设置项
@@ -173,6 +158,10 @@ watch(
  */
 function handleMenuChange(key: string): void {
   activeKey.value = key
+  // 地址跟着当前页走：外部入口（「去配置模型」）再跳一次同一页时，query 才会变化、watch 才会触发
+  if (route.path === '/preferences' && route.query.tab !== key) {
+    void router.replace({ query: { ...route.query, tab: key } })
+  }
 }
 </script>
 
@@ -186,10 +175,16 @@ function handleMenuChange(key: string): void {
       <main class="preferences-main glass-panel">
         <!-- 顶部 Header -->
         <header class="preferences-header">
-          <div>
-            <h2 class="header-title">{{ currentTitle }}</h2>
-            <p v-if="currentDesc" class="header-desc">{{ currentDesc }}</p>
-          </div>
+          <h2 class="header-title">{{ currentTitle }}</h2>
+          <AppSegmented
+            v-if="activeKey === 'models' && modelConfig.ready.value"
+            :model-value="modelConfig.mode.value"
+            :options="MODEL_CONFIG_MODES"
+            :aria-label="t('aiProvider.mode.label')"
+            @update:model-value="modelConfig.setMode"
+          >
+            <template #default="{ option }">{{ t(`aiProvider.mode.${option}`) }}</template>
+          </AppSegmented>
         </header>
 
         <!-- 内容滚动区 -->
@@ -237,12 +232,18 @@ function handleMenuChange(key: string): void {
             <ProfileUsage v-else-if="activeKey === 'usage'" />
 
             <!-- 模型：服务商与默认模型，内容多，单独一页 -->
-            <AIProviderSettings v-else-if="activeKey === 'models'" />
+            <template v-else-if="activeKey === 'models'">
+              <template v-if="modelConfig.ready.value">
+                <SimpleModelSettings v-if="modelConfig.mode.value === 'simple'" />
+                <AIProviderSettings v-else />
+              </template>
+            </template>
 
             <!-- 团队：各模型在团队模式里的检测结论和履历，和制作人招人时看的是同一份账 -->
             <ProfileTeam v-else-if="activeKey === 'team'" />
             <McpSettings v-else-if="activeKey === 'mcp'" />
             <ProfileCli v-else-if="activeKey === 'cli'" />
+            <RemoteAccess v-else-if="activeKey === 'remote'" />
             <AgentV3DebugPanel v-else-if="activeKey === 'agentV3Debug'" />
 
             <!-- 项目设置 -->
@@ -318,13 +319,6 @@ function handleMenuChange(key: string): void {
   font-weight: var(--font-weight-medium);
   color: var(--color-text-primary);
   letter-spacing: 0.02em;
-}
-
-.header-desc {
-  margin: var(--space-1) 0 0;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-  font-weight: var(--font-weight-light);
 }
 
 /* 内容滚动区 */

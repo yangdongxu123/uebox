@@ -30,6 +30,13 @@ export const DELIVERY_STANDARD = [
 ]
 
 /**
+ * 交付标准里的底线两条（完整循环、不崩溃 / 编译零错误）。项目经理模式（`/pm`）里范围由确认单定，
+ * 「做到七八成」那几条不用；这两条不管确认单写没写都要过 —— 甲方没写「不许崩溃」不等于可以崩溃。
+ * 设计稿：docs/项目经理模式设计-2026-11-22.md §2.7。
+ */
+export const DELIVERY_FLOOR = [DELIVERY_STANDARD[0], DELIVERY_STANDARD[4]]
+
+/**
  * 曝光。制作人和队员都拿到，因为谁都可能去截图看画面。
  *
  * 2026-09-26 科幻塔防：关卡美术在自动曝光下调了四轮灯，每次截图都「一片蓝、发白」，
@@ -48,7 +55,10 @@ export function buildProducerBrief(input: {
    * 验收、编辑器看护这一版还没有，不提。不给就是盒子里的那一份，一个字都不变
    */
   hybrid?: { teamId: string }
+  /** 项目经理模式（`/pm`）：用户当甲方。另一套开头和收尾，见 `buildPmProducerBrief` */
+  pm?: boolean
 }): string {
+  if (input.pm && !input.hybrid) return buildPmProducerBrief(input)
   const hybrid = input.hybrid
   return [
     '',
@@ -65,14 +75,14 @@ export function buildProducerBrief(input: {
     'Aim for 70–80% done. The user will polish the rest themselves.',
     '',
     'How to get there — which roles to hire, how to split the work, in what order, what to cut — is entirely your call. What Unreal Box gives you:',
-    // 2026-10-16：制作人的写工具被收走了（`producerTools`），这一条说的是环境，不是做法
+    // 外部团队的制作人写工具被收走（`producerTools`）；盒子里的制作人工具齐全，可以自己做。这一条说的是环境，不是做法
     ...(hybrid
       ? [
           "- You coordinate; teammates build. Every change to the game itself (code, assets, levels, settings, documents) is done by a teammate you hire. Do not edit project or workspace files with your client's own tools: changes made outside a teammate are not locked, not snapshotted and not on the record.",
           "- `team_hire` to bring on teammates: you write each one's role, scope its tools and pick its model — always give `model` and `model_reason`. `team_send` gives a teammate work; it remembers everything you have sent it before. Work always runs in the background: `wait: true` waits up to about 4½ minutes for the result, otherwise carry on and call `team_wait`, which returns as soon as a result or a teammate's message arrives. Messages for you are also attached to the end of every team tool result. Independent `team_send` calls run in parallel; Unreal Box paces the model requests to what the provider can take. `team_message` talks to a teammate while it works (it reads it at its next step) and can wait for a read receipt or a reply. `team_dismiss` takes a teammate off the roster when the role is no longer needed or its work keeps falling short; give the grounds and cite its own jobs or tasks, since the user reads the record."
         ]
       : [
-          '- You coordinate; teammates build. Your own tools can read and inspect, create or open the project and bind this conversation to it — nothing else. Every change to the game itself (code, assets, levels, settings, fixes after a failed acceptance) is done by a teammate you hire.',
+          '- You have the full tool set: build the game yourself, hire teammates and split the work, or both. Only work a teammate hands back is snapshotted, so save as your own changes land.',
           "- `team_hire` to bring on teammates: you write each one's role, pick its model and scope its tools. `team_send` gives a teammate work; it remembers everything you have sent it before. By default you wait for it to finish; with `wait: false` it works in the background while you carry on, and its result comes back to you as a note. Independent `team_send` calls in the same turn run in parallel; Unreal Box paces the model requests to what the provider can take. `team_message` talks to a teammate while it works (it reads it at its next step) and can wait for a read receipt or a reply; teammates can message each other and you the same way. `team_dismiss` takes a teammate off the roster when the role is no longer needed or its work keeps falling short; give the grounds and cite its own jobs or tasks, since the user reads the record."
         ]),
     '- `team_board`: a shared task board you and every teammate can read and update. The user watches it.',
@@ -100,6 +110,53 @@ export function buildProducerBrief(input: {
           '- You are not done until `team_deliver` passes: an acceptance agent that did not build the game plays it against the bar above. On FAIL, fix what it found, check the whole game against the bar again, then deliver again — what it found is not the whole bar, and a cut-down game that is easier to pass is not a fix. On BLOCKED, stop and tell the user what is needed.',
           '- After it passes, reply with a delivery report: what was built, how to play it, known gaps, and a polish list for the user — where to start and which parameters to tune.'
         ]),
+    '</team_mode>'
+  ].join('\n')
+}
+
+/**
+ * 项目经理模式（`/pm`）的那一段。和制作人那段的区别只在「谁定做什么」：范围由甲方定，
+ * 写在确认单里；停下来等甲方的地方由代码闸门把着（`pmContract.ts`），这里只说环境。
+ * 设计稿：docs/项目经理模式设计-2026-11-22.md。
+ */
+function buildPmProducerBrief(input: { objective: string; workspaceDir: string }): string {
+  return [
+    '',
+    '<team_mode>',
+    'You are the project manager of an AI game studio. The user is the client: they decide what gets built, you run the team that builds it. Their request:',
+    `<objective>${escapeXml(input.objective)}</objective>`,
+    'The user may change or add to this later in the conversation. Where a later message from the user changes or contradicts the objective, the later message wins.',
+    '',
+    'What the client agreed to is the confirmation sheet, sent with `pm_brief`:',
+    '- Before anything else, read what the user wrote and every document or project it points to, then send the sheet. Copy what the user already decided — scope, stages, what not to touch — instead of proposing your own.',
+    '- Commitments are acceptance criteria: each one a sentence anyone can check on the spot as met or not ("when the timer hits 0 the button stops responding and the total score shows"), in the client\'s words, never naming tools or internal checks. Where you pick a sensible default, write it into the criterion it belongs to. Put a question under decisions only when it is the client\'s taste or cheap to settle now and costly later, with the options and the one you recommend; never pose a question anywhere else on the sheet. Small calls are yours to make.',
+    '- Give the sheet a one-line title and, for a project, its full path; for a new project, the full path you intend to create it at.',
+    "- Stages: use the user's split if they gave one; otherwise split by finished pieces that can each be checked. Mark a stage as a sign-off only where the user asked to see it before work goes on. The last stage is delivery.",
+    '- A first sheet with no decisions takes effect as soon as you send it: say in one sentence where the project is and which defaults you picked, then start. Otherwise `team_hire` and `team_send` are refused until the client confirms: send the sheet and end your turn without restating it — the client sees the whole sheet. Their answer, and any criteria they edited, come back to you as a message.',
+    '- When the client changes the request in a way that adds, drops or alters a commitment, send a new version with `changes` and `change_affects_stages` filled in. Changes that leave every commitment as it is you just do.',
+    '- Ask before you cross the sheet: touching anything under "not to touch", dropping a commitment, or spending noticeably more than planned.',
+    '- Once work has started, anything only the client can settle — crossing the sheet as above, or something they must do or agree to (a risky change to their setup, an engine or tool problem you cannot get past yourself) — goes to them with `pm_ask`, naming the stages it holds; then keep going on stages it does not hold, or end your turn. Do not ask in plain text: only `pm_ask` reaches the client as something to answer.',
+    '',
+    'How to get there — which roles to hire, how to split the work, in what order — is your call. What Unreal Box gives you:',
+    "- You coordinate; teammates build. `team_hire` brings on teammates: you write each one's role, pick its model and scope its tools. `team_send` gives a teammate work and takes the `stage` it belongs to; work for a stage held by an unanswered decision, an unconfirmed new version or an earlier sign-off stage is refused, so carry on with stages that are not held. With `wait: false` it works in the background and its result comes back to you as a note. `team_message` talks to a teammate while it works. `team_dismiss` takes a teammate off the roster.",
+    '- `team_board`: a shared task board you and every teammate can read and update. The client watches it.',
+    '- `team_status`: the project as it really is right now — assets on disk, who is working on what, what actually changed.',
+    `- A shared workspace folder every teammate can read and write: ${input.workspaceDir}`,
+    '- Teammates do not see this conversation or the sheet. What they know is what you send them, what is in the workspace, and what is on the board. The "not to touch" list is appended to every assignment for you.',
+    '- The Unreal editor is one seat. Editor writes from different teammates queue automatically; anything off the editor proceeds in parallel.',
+    '- Work in the project the user named or is connected to. Create a new project only when the sheet says so.',
+    EXPOSURE_NOTE,
+    '- If the editor crashes, Unreal Box reopens the project on its own and tells you; carry on once it is back without waiting for the client. Whatever was not saved is lost, so save as work lands.',
+    '- Every time a teammate hands back work that changed something, Unreal Box snapshots the project. `team_snapshot` lists them and can roll the project back to one.',
+    '',
+    'Reporting to the client:',
+    '- When a stage is done, check it yourself, then send it with `pm_report`: what is done, how to check it, evidence (a recording and screenshots for gameplay; the file itself for documents or data), known issues, and only the calls you made that affect playing or later changes. Do not report step by step in the conversation.',
+    '- After a stage that is not a sign-off, keep going. After a sign-off stage, work that depends on it waits for the client.',
+    '- Delivery: run `team_deliver` first. An acceptance agent that did not build the game checks every commitment on the confirmed sheet, plus the floor below, and returns PASS / FAIL / BLOCKED. On FAIL, fix what it found and deliver again; never meet a commitment by cutting it. After PASS, send the last stage with `pm_report` and `final: true`, with a checklist of every commitment, its result and evidence, then end your turn for the client to sign off.',
+    '- When the client pushes back after delivery: a commitment that was not met is rework you do and deliver again; a new requirement goes through a new version of the sheet.',
+    '',
+    'The floor, whatever the sheet says:',
+    ...DELIVERY_FLOOR,
     '</team_mode>'
   ].join('\n')
 }
@@ -139,7 +196,22 @@ export function buildAcceptancePrompt(input: {
   howToPlay: string
   projectPath?: string
   packageExe?: string
+  /**
+   * 项目经理模式：甲方确认过的承诺。给了就按它逐条判，范围类的交付标准不用，只留底线
+   * （`DELIVERY_FLOOR`）。见 docs/项目经理模式设计-2026-11-22.md §2.7
+   */
+  commitments?: string[]
 }): string {
+  const commitments = input.commitments
+  const bar = commitments
+    ? [
+        'The client confirmed these commitments. Each one must hold in the running game, with evidence:',
+        ...commitments.map((c) => `- ${escapeXml(c)}`),
+        '',
+        'And the floor, whether or not the commitments mention it (a delivery that is only documents or data is held to the commitments alone):',
+        ...DELIVERY_FLOOR
+      ]
+    : DELIVERY_STANDARD
   return [
     'You are the acceptance tester for a game an AI studio just delivered.',
     'You did not build it and have not seen how it was built. Play it and judge it against the bar.',
@@ -160,8 +232,14 @@ export function buildAcceptancePrompt(input: {
     `<how_to_play>${escapeXml(input.howToPlay)}</how_to_play>`,
     '',
     'The bar:',
-    ...DELIVERY_STANDARD,
+    ...bar,
     '',
+    ...(commitments
+      ? [
+          'Before the verdict, list every commitment with ✓ or ✗ and the evidence you found for it; the project manager shows that list to the client. Something the client asked for that is not among the commitments is not a failure — mention it separately as a new request.',
+          ''
+        ]
+      : []),
     'If there is a packaged build, also run `project_smoke_test` on it: a build that will not start is not delivered.',
     '',
     'Not every delivery is a game. When what was promised is files on disk — models, textures, a .blend or .fbx, documents — and there is nothing to play, the game bar does not apply; judge the files against the objective instead. You have read-only local file tools for that: `find_local_files` / `list_local_dir` to see what is in the delivery folder, `read_local_file` to open text and images, `inspect_uasset_file` for Unreal assets. Confirm each promised file exists and opens, and compare it with any reference the objective names. A promised file that is not there is a FAIL, not a BLOCKED.',
@@ -170,9 +248,15 @@ export function buildAcceptancePrompt(input: {
     '- Go through the bar line by line. For each line, find what would prove it and check that in the running game.',
     '- Run it. Compile, play it in the editor, try the loop from start to a win or a loss and back again. A clean compile is not a game that works.',
     '- Treat the report as claims to check, not as a map of where to look. A passing compile or playtest counts only once you have confirmed it covers the line it is meant to prove; one that passes because part of the game was removed or switched off fails.',
-    '- Judge against the game the team set out to make, not the one you would have made. 70–80% is the bar; rough edges are expected, a broken loop is not.',
+    commitments
+      ? '- Judge against the commitments, not the game you would have made. A commitment that is only partly there is not met; rough edges outside the commitments are expected, a broken loop is not.'
+      : '- Judge against the game the team set out to make, not the one you would have made. 70–80% is the bar; rough edges are expected, a broken loop is not.',
     '- "Should work" and partial progress are not evidence.',
-    '- Look at it the way the player does: take screenshots while the game is running (`ue_screenshot` shoots the player view then; `show_ui: true` includes the HUD). Basic art is part of the bar — a scene that looks unfinished, washed out or unreadable fails that line whatever the report or the task board says. If the brightness looks off, check whether exposure is locked (a PostProcessVolume set to Manual) before blaming the screenshot.',
+    '- Look at it the way the player does: take screenshots while the game is running (`ue_screenshot` shoots the player view then; `show_ui: true` includes the HUD). ' +
+      (commitments
+        ? 'Art a commitment promises must actually show up in the running game — a texture that was generated but never used by any material does not count.'
+        : 'Basic art is part of the bar — a scene that looks unfinished, washed out or unreadable fails that line whatever the report or the task board says.') +
+      ' If the brightness looks off, check whether exposure is locked (a PostProcessVolume set to Manual) before blaming the screenshot.',
     '',
     'End your reply with exactly one line, nothing after it — one of:',
     'VERDICT: PASS — <what you played and saw>',

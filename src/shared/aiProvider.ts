@@ -78,11 +78,31 @@ export type ImageApi =
    */
   | 'uebox-images'
   /**
+   * MiniMax：端点是 `POST /v1/image_generation`，**不是 `/images/generations`**，
+   * 请求体里张数虽然也叫 `n`，尺寸却只有 `aspect_ratio` 八档或 `width`/`height`
+   * （512–2048、8 的倍数、必须成对给，且 `aspect_ratio` 优先）。参考图放
+   * `subject_reference`，一次只收一张、只认 `type: "character"`（保人物一致，
+   * 不是通用重绘）。失败走 **HTTP 200 + `base_resp.status_code`**，不是 4xx。
+   *
+   * @see https://platform.minimax.io/docs/api-reference/image-generation-t2i
+   */
+  | 'minimax-images'
+  /**
    * ChatGPT 订阅的 Codex 后端（`openai-codex-responses` 协议）。没有 `/images/*` 端点：
    * 出图是 Responses 里的 `image_generation` 工具，强制调用一次、从事件流里取图。
    * 模型 id 是**驱动工具的那个对话模型**，画图的模型由后端定。一次请求一张。
    */
   | 'codex-images'
+  /**
+   * 魔搭 ModelScope API-Inference：只有异步一条路。提交 `POST /images/generations` 必须带
+   * `X-ModelScope-Async-Mode: true`，回的只有 `task_id`；再轮询 `GET /tasks/{task_id}`，
+   * 必须带 `X-ModelScope-Task-Type: image_generation`（不带回 task not found），直到
+   * `task_status` 为 `SUCCEED`，图在 `output_images[]`。参考图放 JSON 的 `image_url` 数组。
+   * 一次一张，不收 `n` / `response_format`。
+   *
+   * @see https://modelscope.cn/docs/model-service/API-Inference/intro
+   */
+  | 'modelscope-images'
 
 /**
  * 结构化输出的能力档位。
@@ -342,6 +362,14 @@ export type ProviderKind =
    * 这一档返回的**就是结论本身**，代码拿到就能分支。
    */
   | 'judge'
+  /**
+   * 重排。收一句查询和一组文档，回每篇的相关度分数（`POST /rerank`）。
+   *
+   * 不归 `embedding`：向量化给每段文字一个坐标，查询和文档各算各的；重排是
+   * 把查询和每篇文档**放在一起**看，准得多也慢得多，所以只用在召回之后的
+   * 几十条候选上（知识库检索）。
+   */
+  | 'rerank'
 
 /**
  * 内置浏览器检索。它不需要地址、不需要密钥，**也不需要用户添加** ——
@@ -362,12 +390,28 @@ export const PROVIDER_KINDS: readonly ProviderKind[] = Object.freeze([
   'music',
   'sfx',
   'search',
-  'judge'
+  'judge',
+  'rerank'
 ])
 
 /** 这一档的请求形状由 Provider 唯一决定，界面上不该再问一遍模型 */
 export function kindNeedsProtocol(kind: ProviderKind): boolean {
   return kind === 'chat'
+}
+
+/**
+ * 「导入模型」拉回来的一项并进已有的同名模型。
+ *
+ * 服务商给了能力（中转站的 `/models` 带，标志是上下文窗口有值）就照它更新，显示名留用户的；
+ * 没给的那种只有一个 id，原样留着用户手工标的能力位。
+ */
+export function mergeListedModel(
+  existing: ModelConfig | undefined,
+  listed: ModelConfig
+): ModelConfig {
+  if (!existing) return { ...listed }
+  if (listed.contextWindow === undefined) return existing
+  return { ...existing, ...listed, displayName: existing.displayName }
 }
 
 export interface ModelConfig {
@@ -457,6 +501,15 @@ export interface ModelConfig {
    */
   adaptiveThinking?: boolean
   /**
+   * 用户在模型设置里手动指定的思考请求格式，压过 `adaptiveThinking` 和所有自动判断
+   * （目录 → 中转站清单 → 型号版本号）。不写就是「自动」。
+   *
+   * 和 `adaptiveThinking` 分开存，是因为老版本可能把 `adaptiveThinking: false` 写进过盘，
+   * 那一位的 false 一律当「没说」；这里的 `budget` 只可能是用户亲手选的。
+   * 用在中转站把型号改了名、自动判断认不出版本号，或者厂商又换了格式的时候。
+   */
+  thinkingFormat?: 'adaptive' | 'budget'
+  /**
    * 上下文窗口（token）。内置目录里的模型由 models.dev 提供，用户手填/导入的没有。
    *
    * 缺省时不猜大：这个数同时是**自动压缩的触发线**。写大了会一路喂到厂商
@@ -505,7 +558,15 @@ export interface ModelConfig {
   allowedRoles?: ModelRole[]
   /** 上游出错、流中断不扣费（清单 `models[].free_on_failure`）。主进程据此失败后自动重试一次 */
   freeOnFailure?: boolean
+  /**
+   * 团队制作人给队员挑模型时用户的偏好（#15）。不写 = 普通。
+   * `prefer` 排在候选名单最前并标明是用户优先；`avoid` 不进名单，制作人和子任务都选不到。
+   * 只影响给队员、子任务挑模型，不影响角色绑定和输入框里手选的模型。
+   */
+  teamPreference?: TeamModelPreference
 }
+
+export type TeamModelPreference = 'prefer' | 'avoid'
 
 /** 这个模型能不能绑到这个角色。没写 `allowedRoles` 的不限 */
 export function modelAllowsRole(
@@ -560,6 +621,8 @@ export type ModelRole =
    * 唯一能共存的形状。
    */
   | 'judge'
+  /** 知识库检索召回之后的重排。不绑就按原来的融合顺序，检索照常 */
+  | 'rerank'
 
 export const MODEL_ROLES: readonly ModelRole[] = Object.freeze([
   'chat',
@@ -576,7 +639,8 @@ export const MODEL_ROLES: readonly ModelRole[] = Object.freeze([
   'music',
   'sfx',
   'search',
-  'judge'
+  'judge',
+  'rerank'
 ])
 
 /**
@@ -601,7 +665,8 @@ export const ROLE_KIND: Readonly<Record<ModelRole, ProviderKind>> = Object.freez
   music: 'music',
   sfx: 'sfx',
   search: 'search',
-  judge: 'judge'
+  judge: 'judge',
+  rerank: 'rerank'
 })
 
 /**
@@ -635,7 +700,8 @@ export const EMBEDDING_MODEL_HINT = /embed|bge|gte|e5-|text-embedding|jina|voyag
 
 /** 模型 id 长得像不像向量化模型（没有显式能力位时的兜底判定） */
 export function looksLikeEmbeddingModelId(modelId: string): boolean {
-  return EMBEDDING_MODEL_HINT.test(modelId)
+  // bge-reranker、jina-reranker 也带 bge / jina，但它们是重排模型，打 /embeddings 会被拒
+  return EMBEDDING_MODEL_HINT.test(modelId) && !/rerank/i.test(modelId)
 }
 
 /** 指向某个 provider 下的某个模型 */
@@ -909,6 +975,55 @@ export interface SettingsView {
  *   `OPENAI_API_KEY`                  → 读环境变量
  *   `sk-proj-...`                     → 密钥本身，加密存起来
  */
+/** 网页链接要添加（或更新）的一个对话来源（见 main/ai/providerLink.ts） */
+export interface ProviderLinkGroup {
+  providerId: string
+  displayName: string
+  protocol: ProviderProtocol
+  models: string[]
+  /** 已经有同协议同地址的来源：换 Key、补模型 */
+  existing: boolean
+}
+
+export interface ProviderLinkPreview {
+  groups: ProviderLinkGroup[]
+}
+
+/** 精简配置连中转站时，自动挑主模型试过的那几个 */
+export interface RelayConnectTried {
+  modelId: string
+  passed: boolean
+  /** 请求不通时的原因 */
+  failure?: ProbeFailure
+  /** 通了但不会调工具 */
+  toolsRejected?: boolean
+}
+
+export type RelayConnectResponse =
+  | {
+      ok: true
+      data: {
+        view: SettingsView
+        providerIds: string[]
+        /** 这次自动绑上的角色（原来空着的） */
+        bound: ModelRole[]
+        tried: RelayConnectTried[]
+      }
+    }
+  /** `needsModelId`：拉不到模型列表，界面改问一个模型 ID */
+  | { ok: false; error: ProbeFailure; needsModelId?: boolean }
+
+/** 体检缓存里的一条（设置页和团队页共用一份） */
+export interface ModelCheckupView {
+  providerId: string
+  modelId: string
+  at: number
+  reachable: boolean
+  tools: 'ok' | 'fail'
+  vision?: 'ok' | 'fail'
+  failure?: ProbeFailure
+}
+
 export interface ProviderDraft {
   id: string
   displayName: string

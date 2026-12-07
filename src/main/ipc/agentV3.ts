@@ -17,17 +17,13 @@ import {
   type PromptMediaFile
 } from '../agent-v3/core/promptMedia'
 import { formatAttachmentBlock, savePromptAttachments } from '../agent-v3/core/promptAttachments'
-import { runAgentV3Smoke } from '../agent-v3/smoke'
 import {
   adoptSessionBinding,
   forgetSessionBinding,
   getSessionBinding,
   setSessionBinding
 } from '../agent-v3/core/sessionBinding'
-import {
-  getTargetConnectionId,
-  runWithTargetConnectionId
-} from '../agent-v3/core/projectTargetContext'
+import { runWithTargetConnectionId } from '../agent-v3/core/projectTargetContext'
 import { projectPathKey } from '../agent-v3/core/projectPathKey'
 import {
   forceReleaseAll,
@@ -46,64 +42,25 @@ import {
   setEnforcementChangeListener,
   setLockRepublishTrigger
 } from '../agent-v3/core/assetLockEnforcement'
-import {
-  resolveSessionScope,
-  type ConnectedProjectRef,
-  type LibraryProjectRef,
-  type SessionProjectRef,
-  type SessionProjectScope
-} from '../agent-v3/core/sessionScope'
-import { getPublicDatabase } from '../sqliteDataBase'
-import { getAllProjects } from '../sqliteDataBase/models/project'
+import type { SessionProjectRef, SessionProjectScope } from '../agent-v3/core/sessionScope'
 import { projectManager } from '../services/project/projectManager'
-import { collectToolDiagnostics } from '../agent-v3/toolDiagnostics'
 import { isShellAvailable } from '../agent-v3/tools/builtin/localShell'
-import { effectiveRisk, type ToolMeta, type ToolRisk } from '../agent-v3/tools/defineTool'
-import {
-  currentStatuses,
-  ensureConnected,
-  mcpSettingsPath,
-  readMcpSettings,
-  reconnectMcp,
-  writeMcpSettings,
-  startMcpServer,
-  disableMcpServer,
-  mcpServerStatus,
-  readHostSettings,
-  rotateHostToken,
-  applyMcpServerConfig,
-  mcpSessionSource,
-  type McpServerHostOptions,
-  type McpServerHostStatus,
-  type McpServerConfig,
-  type McpSettings
-} from '../agent-v3/capabilities/mcp'
-import { clientConfigSnippet, hostUrl } from '../agent-v3/capabilities/mcp/hostStore'
-import { listToolCatalog, listToolRisks } from '../agent-v3/tools/registry'
-import {
-  restoreAssetSnapshot,
-  snapshotAsset,
-  type AssetSnapshotEntry
-} from '../agent-v3/core/assetSnapshot'
-import { openAssetInEditor } from '../agent-v3/core/openAsset'
-import { reviewChanges } from '../agent-v3/core/reviewChanges'
-import type { AgentReviewTarget } from '../../shared/agentReview'
+import { effectiveRisk, type ToolMeta } from '../agent-v3/tools/defineTool'
+import { ensureConnected } from '../agent-v3/capabilities/mcp'
 import type {
   AgentStartRejectionCode,
   SteerRejectionCode,
   SteerRejectionErrorParams
 } from '../../shared/agentRunRejection'
 import {
+  createSessionHooks,
   createUnrealAgent,
   NoConclusionError,
   runSubAgent,
-  type EngineFacts,
   type SessionContext
 } from '../agent-v3/core/createAgent'
-import type { SessionProjectCandidate } from '../agent-v3/tools/builtin/setSessionProject'
 import {
   captureEditorSnapshot,
-  formatEditorSnapshotBlock,
   snapshotMatchesScope,
   type CaptureResult,
   type EditorSnapshot
@@ -119,56 +76,13 @@ import {
   createGoalLoop,
   parseGoalCommand
 } from '../agent-v3/core/goalLoop'
-import { activeLoop, parseTeamCommand } from '../agent-v3/core/team/teamCommand'
-import { runWithEditorKey } from '../agent-v3/core/team/editorKey'
-import { createTeamStore } from '../agent-v3/core/team/teamStore'
-import { runningHybridTeam } from '../agent-v3/core/team/hybridTeam'
-import { createTeamLive, type TeamLive } from '../agent-v3/core/team/teamLive'
-import { awaitTeamWork } from '../agent-v3/core/team/teamWait'
-import { assignMemberModel, loadTeamModels, recordReopen } from '../agent-v3/core/team/teamModels'
-import { createTrackRecord } from '../agent-v3/core/team/trackRecord'
-import { loadModelDossiers, recheckModel } from '../agent-v3/core/team/modelDossier'
-import { teamModelCandidates, type TeamStateView } from '../../shared/agentTeam'
-import { readSettings as readAiSettings } from '../ai/store'
+import { activeLoop, parsePmCommand, parseTeamCommand } from '../agent-v3/core/team/teamCommand'
+import { ModelNotConfiguredError } from '../ai/resolveModel'
 import { setProviderUsageProbe } from '../ai/providerUsage'
 import { DEFAULT_GOAL_MAX_ROUNDS, normalizeGoalMaxRounds } from '../../shared/goalRounds'
-import { buildCrashNotice, type EditorWatchEvent } from '../agent-v3/core/team/editorWatch'
-import { startTeamEditorWatch } from './teamEditorWatch'
-import {
-  endExternalTeam,
-  externalTeamExists,
-  isExternalTeamId,
-  isHybridTeam,
-  listExternalTeams,
-  readExternalTeamState
-} from './externalTeams'
-import { createTeamSnapshots } from './teamSnapshots'
-import {
-  applyVerdict,
-  createTeamGate,
-  newTeamState,
-  noteWrite,
-  startTeamRound,
-  teamDirsFor,
-  trackRecordFile,
-  type TeamState
-} from '../agent-v3/core/team/teamSession'
-import {
-  buildBoardNudge,
-  carryOverTasks,
-  changedSince,
-  formatBoardCarryOver,
-  reopenedJobTask,
-  verdictIsStale
-} from '../agent-v3/core/team/boardRecap'
-import {
-  DismissalError,
-  dismissMember,
-  formatUserDismissals
-} from '../agent-v3/core/team/dismissal'
+import { newTeamState, startTeamRound } from '../agent-v3/core/team/teamSession'
 import {
   createRuntimeScopeId,
-  formatLocalNow,
   lastRuntimeScopeId,
   runWithRuntimeScope,
   withRuntimeEnvelope,
@@ -182,10 +96,8 @@ import {
   cancelSteer,
   formatSteerContextBlock,
   markSteerDelivered,
-  queueSteer,
-  type PendingSteer
+  queueSteer
 } from '../agent-v3/host/steerQueue'
-import { ActiveRuns } from '../agent-v3/host/activeRuns'
 import {
   copyExecutionOptions,
   deleteExecutionOptions,
@@ -209,6 +121,14 @@ import {
 import { currentTurnHasImages } from '../agent-v3/core/visionRouting'
 import { compactMessages, measureCompaction } from '../agent-v3/core/compaction'
 import { createApprovalRequester, resendPendingApprovals } from '../agent-v3/host/approvalChannel'
+import { createHookTrustConfirmer, hookActivityNotice } from '../agent-v3/host/hookUi'
+import {
+  formatHookContexts,
+  type HookContext,
+  type HookEngine
+} from '../agent-v3/capabilities/hooks/engine'
+import { projectRootOf } from '../agent-v3/capabilities/hooks/config'
+import { createStopHookListener } from '../agent-v3/core/stopHook'
 import { createQuestionRequester, resendPendingQuestions } from '../agent-v3/host/questionChannel'
 import {
   invalidateProviderCache,
@@ -230,68 +150,47 @@ import { isVoiceTaskSession } from './realtimeVoice'
 import { serviceManager } from '../services'
 import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core'
 import { estimateContextTokens } from '../agent-v3/vendor/pi-harness'
-import {
-  deleteUserSkills,
-  discoverSkillsOnDisk,
-  listSkillSummaries,
-  readDisabledSkills,
-  readSkillDocument,
-  setSkillDisabled,
-  writeSkillDocument,
-  type SkillLearningMode
-} from '../agent-v3/capabilities/skills'
+import { recordSkillMentions, type SkillLearningMode } from '../agent-v3/capabilities/skills'
 import { readUserInstructions } from '../agent-v3/capabilities/userInstructions'
-import {
-  deleteExperience,
-  listExperiences,
-  parseExperienceRef,
-  setExperiencePinned,
-  undoLastCuration,
-  type LibraryProject
-} from '../agent-v3/experience/library'
-import { experienceHome, experienceHomeContext } from '../agent-v3/experience/scheduler'
+import { experienceHomeContext } from '../agent-v3/experience/scheduler'
 import { currentMainLanguage } from '../i18n'
-
-/** 活跃会话。stop / steer 要能找到对应的 Agent 实例，停止还要能等它收尾 */
-interface ActiveAgentRun {
-  kind: 'agent' | 'history'
-  agent?: Agent
-  senderId: number
-  store?: TranscriptStore
-  controller: AbortController
-  /**
-   * 这一轮钉住的目标工程。跑起来之后写进去，插话抓闪存时读它。
-   *
-   * 插话不在 `runWithTargetConnectionId` 的执行流里，自己重新解析对话戳算出来的
-   * 未必是**正在跑的那轮**的工程（没盖戳的对话跟着「最近连上的」走）。而插话说的
-   * 是「改这个」，它必须和正在跑的那轮盯着同一个工程，否则「这个」根本不存在。
-   */
-  scope?: SessionProjectScope
-  /**
-   * 已经交给内核、但还没被读进上下文的插话。界面上那个「撤回」按钮读它。
-   *
-   * 挂在这一轮上而不是全局表里：它必须跟着这一轮一起消失，理由见 `steerQueue.ts`。
-   */
-  pendingSteers: PendingSteer[]
-  /**
-   * 这一轮跑的是哪个模型。插话带音视频时要据此判断能不能换成链接直接给它看 ——
-   * 插话不换模型，所以只能按正在跑的这个判断。
-   */
-  selection?: { providerId: string; modelId: string }
-  /**
-   * 这一轮已经收尾（内核发了 `agent_end`）或被叫停，只是还没从表里摘掉。
-   *
-   * 内核最后一次读插话队列在 `agent_end` 之前；之后的收尾（落盘、复核）还要一阵，
-   * 这时候进来的插话会排进一个再也没人读的队列 —— 回「成功」、话却永远丢了。
-   * 所以一见到收尾就不再收插话，让调用方把这句留着当下一轮发。
-   */
-  ending?: boolean
-  /**
-   * 插话按到达的顺序进内核。带音视频的那条要等上传，后到的纯文字不能插到它前面 ——
-   * 模型会先读到「把旧的删掉」，再读到它指的那段视频。
-   */
-  steerChain?: Promise<void>
-}
+import {
+  buildRuntimeEnvelope,
+  createEngineRefresher,
+  editorSnapshotBlock,
+  engineToolsAvailable,
+  persistSessionProject,
+  resolveTargetProject,
+  savedBindingSeed,
+  sessionProjectCandidates,
+  targetRef,
+  withProject
+} from './agentV3ProjectScope'
+import {
+  acceptsSteer,
+  activeAgents,
+  requestStop,
+  callRiskOf,
+  countRunsUsingProvider,
+  deletingSessions,
+  liveForkSource,
+  reserveRun,
+  type ActiveAgentRun
+} from './agentV3Runs'
+import {
+  attachEditorWatch,
+  attachTeamGate,
+  liveTeams,
+  prepareTeam,
+  stopEditorWatch,
+  teamCarryOverBlock,
+  withTeamScope,
+  registerAgentV3TeamIPC,
+  readGoalState
+} from './agentV3Team'
+import { registerAgentV3McpIPC } from './agentV3McpIpc'
+import { registerAgentV3SkillsIPC } from './agentV3SkillsIpc'
+import { registerAgentV3ToolsIPC } from './agentV3ToolsIpc'
 
 /**
  * 自动续跑（`core/autoResume.ts`）的宿主一侧：告诉界面、记日志、续跑前落盘。
@@ -360,108 +259,6 @@ async function goalMaxRounds(): Promise<number> {
   } catch {
     return DEFAULT_GOAL_MAX_ROUNDS
   }
-}
-
-/** 这一轮还收不收插话：没收尾、没被叫停 */
-function acceptsSteer(entry: ActiveAgentRun): boolean {
-  return !entry.ending && !entry.controller.signal.aborted
-}
-const activeAgents = new ActiveRuns<ActiveAgentRun>()
-const deletingSessions = new Set<string>()
-
-/**
- * 正在跑的 agent 轮次，以及各自是哪个窗口发起的。
- *
- * 给独立对话窗口用（`chatWindowManager.ts`）：一条对话可能是主窗口发起、
- * 却显示在独立窗口里，那边的流式状态里没有这一轮，判忙和停止都得靠这张表。
- * 分叉、截断这类历史操作不算 —— 它们一闪而过，也不会让界面显示「在跑」。
- */
-export function activeRunOwners(): Array<{ sessionId: string; senderId: number }> {
-  return activeAgents
-    .entries()
-    .filter(([, entry]) => entry.kind === 'agent')
-    .map(([sessionId, entry]) => ({ sessionId, senderId: entry.senderId }))
-}
-
-/** 这个窗口名下还有没收摊的操作（按内核 session 算）。独立窗口关窗时据此决定先藏起来等它跑完 */
-export function hasActiveRunsOwnedBy(webContentsId: number): boolean {
-  return activeAgents.entries().some(([, entry]) => entry.senderId === webContentsId)
-}
-
-export function onActiveRunsChanged(listener: () => void): () => void {
-  return activeAgents.onChange(listener)
-}
-
-/**
- * 现在还有几项操作没收摊（按内核 session 算）：AI 轮次、分叉 / 截断 / 压缩这类历史操作都算
- * —— 表里的条目覆盖了从占位、进行中到收尾的整段。托盘「退出」拿它决定
- * 要不要先问一句 —— 直接退会把干到一半的活撂在引擎里。
- */
-export function countActiveSessionOperations(): number {
-  return activeAgents.entries().length
-}
-
-/**
- * 正在跑的对话里有几个用着这个服务商：制作人自己的模型，或团队名册里钉了它的队员。
- * 设置页删服务商前问这个（见 `ai/providerUsage.ts`）
- */
-async function countRunsUsingProvider(providerId: string): Promise<number> {
-  let count = 0
-  for (const [sessionId, entry] of activeAgents.entries()) {
-    if (entry.kind !== 'agent') continue
-    if (entry.selection?.providerId === providerId) {
-      count++
-      continue
-    }
-    const roster = await createTeamStore(teamDirsFor(sessionId)).roster()
-    if (roster.some((member) => member.model?.providerId === providerId)) count++
-  }
-  return count
-}
-
-/** 在任何异步准备之前占位，停止和重入检查从这一刻起生效。 */
-function reserveRun(
-  sessionId: string,
-  senderId: number,
-  kind: ActiveAgentRun['kind'] = 'agent'
-): ActiveAgentRun | undefined {
-  if (activeAgents.has(sessionId) || deletingSessions.has(sessionId)) return undefined
-  const run: ActiveAgentRun = {
-    kind,
-    senderId,
-    controller: new AbortController(),
-    pendingSteers: []
-  }
-  activeAgents.track(sessionId, run)
-  return run
-}
-
-/**
- * 跑着的对话能不能就地分支：能的话给出该拿去切的那份消息。
- *
- * 分支只读源会话（读一份历史、写一个新文件），本来就不必等它停 —— 挡住它的
- * 一直是「盘上落后于内存」。跑着的时候读内存那份就绕开了这件事。
- *
- * 三种情况仍然要拒：
- * - 整份复制（没给 `keepUserTurns`）：那正是还没落盘、还没说完的这一轮。
- * - 占着锁的不是模型而是压缩 / 截断 / 删除：它们在改写这份历史，中途读出来的
- *   既不是改前也不是改后。
- * - 切点落在正在输出的这一轮里：界面只复制到被点的那条气泡为止，内核这边却会
- *   把半截答案一起带走，两份历史当场对不上。能数出**更靠后**的用户消息，才
- *   证明第 `keepUserTurns` 轮已经收尾。
- *
- * 拿的是浅拷贝：主进程单线程，拷完这一下就和后续追加无关了。
- */
-function liveForkSource(sessionId: string, keepUserTurns?: number): AgentMessage[] | undefined {
-  if (typeof keepUserTurns !== 'number') return undefined
-  if (deletingSessions.has(sessionId)) return undefined
-
-  const running = activeAgents.get(sessionId)
-  if (running?.kind !== 'agent' || !running.agent) return undefined
-
-  const messages = withoutSystemMessages(running.agent.state.messages)
-  const userTurns = messages.filter((m) => (m as { role?: string }).role === 'user').length
-  return userTurns > keepUserTurns ? messages : undefined
 }
 
 /** 目标模式里「用户最新一句」最多带多长：它每轮复核、续跑都要再发一遍 */
@@ -534,17 +331,49 @@ function alwaysAllowedFor(sessionId: string): Set<string> {
 }
 
 /**
- * 按工具名 + 这次的参数算风险，给事件桥往 tool-call 上挂。
- * 不认识的工具返回 undefined，渲染层退回按工具名的静态表
+ * hook 的两处露面，execute / continue 共用：时间线上的一行（走 `agent-v3:notice`，
+ * 随对话记录落盘），工程 hook 第一次要跑时的信任确认
  */
-function callRiskOf(
-  tools: Array<{ name: string; unrealBox: ToolMeta }>
-): (toolName: string, args: unknown) => ToolRisk | undefined {
-  const metas = new Map(tools.map((tool) => [tool.name, tool.unrealBox]))
-  return (toolName, args) => {
-    const meta = metas.get(toolName)
-    return meta ? effectiveRisk(meta, args) : undefined
+function hookUiContext(
+  sender: WebContents,
+  sessionId: string,
+  emit: (channel: string, payload: unknown) => void
+): Pick<SessionContext, 'onHookActivity' | 'confirmHookTrust'> {
+  return {
+    onHookActivity: (activity) =>
+      emit('agent-v3:notice', {
+        sessionId,
+        ...hookActivityNotice(activity, currentMainLanguage())
+      }),
+    confirmHookTrust: createHookTrustConfirmer(sender, currentMainLanguage())
   }
+}
+
+/**
+ * 每条会话的 `stop_hook_active`：上一次续跑是不是 Stop hook 排的。
+ * 用户发新消息就清零；「继续任务」重建 agent 时接着用
+ */
+const stopHookStateBySession = new Map<string, { active: boolean }>()
+
+/**
+ * 挂 Stop hook。必须在目标复核、团队交付闸**之后**订阅：pi 按订阅顺序逐个 await，
+ * 轮到它时那两位排没排续跑已经定了（见 `core/stopHook.ts`）
+ */
+function attachStopHook(agent: Agent, sessionId: string, hooks: HookEngine | undefined): void {
+  if (!hooks) return
+  let state = stopHookStateBySession.get(sessionId)
+  if (!state) {
+    state = { active: false }
+    stopHookStateBySession.set(sessionId, state)
+  }
+  agent.subscribe(
+    createStopHookListener({
+      hooks,
+      hasQueued: () => agent.hasQueuedMessages(),
+      followUp: (message) => agent.followUp(message),
+      state
+    })
+  )
 }
 
 /** execute / continue 共用装配，复核状态与任务一起恢复。 */
@@ -554,7 +383,8 @@ function attachGoalLoop(
   tools: Array<{ name: string; unrealBox: ToolMeta }>,
   options: SessionExecutionOptions,
   emit: (channel: string, payload: unknown) => void,
-  maxRounds: number
+  maxRounds: number,
+  wasBlocked: (toolCallId: string) => boolean
 ): ReturnType<typeof createGoalLoop> | undefined {
   const goal = options.goal
   if (!goal || goal.settled) return undefined
@@ -584,6 +414,7 @@ function attachGoalLoop(
     // dry_run 预演不算这一轮改过东西
     isReadOnlyCall: (toolName, args) =>
       effectiveRisk(tools.find((tool) => tool.name === toolName)?.unrealBox, args) === 'safe',
+    wasBlocked,
     runAudit: async (input) => {
       try {
         const result = await runSubAgent(ctx, {
@@ -610,114 +441,6 @@ function attachGoalLoop(
 }
 
 /**
- * 工作室模式（`/team`）挂到这一轮的 ctx 上。必须在 `createUnrealAgent` 之前：
- * 团队工具和制作人的那段提示词是装配时就定下来的。
- *
- * 只读模式不进工作室：理由同 `/goal`（`checkGoalPreconditions`）—— 什么都改不了的
- * 团队做不出游戏，这一轮按普通对话跑。
- */
-async function prepareTeam(
-  ctx: SessionContext,
-  options: SessionExecutionOptions,
-  emit: (channel: string, payload: unknown) => void
-): Promise<void> {
-  const team = options.team
-  if (!team || options.mode === 'ask') return
-  // 名册、任务板、留言一变就告诉界面去重读 —— 任务板面板靠它跟上，不用轮询
-  const changed = (): void => emit('agent-v3:team-board', { sessionId: ctx.sessionId })
-  const store = createTeamStore(teamDirsFor(ctx.sessionId), Date.now, changed)
-  await store.ensure()
-  // 上次运行没交回的活（盒子关了、崩了）不会再交回来了；不收掉，界面上会一直挂着「正在写」
-  await store.closeOpenJobs('上次运行中断，这件活没有交回').catch(() => undefined)
-  ctx.pacedRequests = true
-  // 团队模式统一全放行：队员（和制作人那几个建工程、开工程的动作）不弹确认框，由模型自己判断。
-  // 队员经 `...parent` 继承这一档。和混合团队的默认一致，三种跑法同一个规矩
-  ctx.approvalMode = 'yolo'
-  // 谁开始跑、谁在等也告诉界面（任务板上的办公室）。派活时几个人同时开工，合并成一次
-  let liveTimer: ReturnType<typeof setTimeout> | null = null
-  const live = createTeamLive(
-    store,
-    () => {
-      if (liveTimer) return
-      liveTimer = setTimeout(() => {
-        liveTimer = null
-        changed()
-      }, TEAM_LIVE_COALESCE_MS)
-    },
-    // 队员的动态当场推，不让界面为一行字重读整份任务板
-    (activity) => emit('agent-v3:team-activity', { sessionId: ctx.sessionId, ...activity })
-  )
-  liveTeams.set(ctx.sessionId, live)
-  ctx.team = {
-    objective: team.objective,
-    ...(team.latestRequest ? { latestRequest: team.latestRequest } : {}),
-    store,
-    live,
-    snapshots: createTeamSnapshots(),
-    onVerdict: async (verdict) => {
-      options.team = applyVerdict(options.team ?? team, verdict)
-      await saveExecutionOptions(ctx.sessionId, options)
-      // 执行记录只留最近一次；每次的结论进团队事件，往来记录里一条一条看得到（落盘失败不影响交付闸）
-      await store
-        .recordEvent({ kind: 'verdict', verdict: options.team.verdict ?? 'fail' })
-        .catch(() => undefined)
-      changed()
-    }
-  }
-}
-
-/** 面板上最多显示多少条留言。它是近况，不是档案 —— 全量在 `<会话>.team/mail.json` */
-const TEAM_PANEL_MAIL = 30
-/** 面板上最多显示多少件活、多少条团队事件。同上，是近况 */
-const TEAM_PANEL_JOBS = 60
-const TEAM_PANEL_EVENTS = 20
-
-/** 动静通知合并的窗口。人眼看不出这一点延迟，几个人同时开工只重读一次 */
-const TEAM_LIVE_COALESCE_MS = 120
-
-/**
- * 每条工作室对话最近一次运行的 `TeamLive`。面板读「谁在跑」要它，而它只挂在这一轮的
- * ctx 上。下一轮 `prepareTeam` 换成新的；结束团队模式时删掉
- */
-const liveTeams = new Map<string, TeamLive>()
-
-/** 任务板面板要的一整份。不是工作室的会话返回 null */
-async function readTeamState(sessionId: string): Promise<TeamStateView | null> {
-  // 外部团队（Claude Code 当大脑）没有盒子侧的对话，账在 external.json 里
-  if (isExternalTeamId(sessionId)) return readExternalTeamState(sessionId)
-  const team = (await loadExecutionOptions(sessionId))?.team
-  if (!team) return null
-  const store = createTeamStore(teamDirsFor(sessionId))
-  const [members, dismissals, board, mail, activity, jobs, events, usage] = await Promise.all([
-    store.roster(),
-    store.dismissals(),
-    store.board(),
-    store.mail(),
-    store.activity(TEAM_ACTIVITY_LOOKBACK),
-    store.jobs(TEAM_PANEL_JOBS),
-    store.events(TEAM_PANEL_EVENTS),
-    store.usage()
-  ])
-  return {
-    objective: team.objective,
-    ...(team.latestRequest ? { latestRequest: team.latestRequest } : {}),
-    verdict: team.verdict,
-    ...(team.verdictAt !== undefined ? { verdictAt: team.verdictAt } : {}),
-    verdictStale: verdictIsStale(team.verdictAt, team.lastWriteAt, activity),
-    deliveries: team.deliveries,
-    ...(team.roundStartedAt !== undefined ? { roundStartedAt: team.roundStartedAt } : {}),
-    members,
-    ...(dismissals.length ? { dismissals } : {}),
-    board,
-    mail: mail.slice(-TEAM_PANEL_MAIL),
-    jobs,
-    events,
-    ...(usage.total.total > 0 || usage.total.cost > 0 ? { usage } : {}),
-    ...(liveTeams.has(sessionId) ? { live: liveTeams.get(sessionId)!.view() } : {})
-  }
-}
-
-/**
  * 模型请求卡住重发时说一声。同一次请求只说第一次重发：
  * 重发间隔一两分钟，每次都说的话时间线上全是同一句话。
  * 自动续跑出去的那几次也不说（`resumed > 0`）：自动断点续传每分钟续一次，
@@ -739,168 +462,14 @@ function notifyModelRetry(
   })
 }
 
-/**
- * 任务板上「重开」那两个入口认的「这是一个团队」：盒子里的看执行记录，外部团队看 external.json。
- * 换模型不走这里 —— 外部团队的队员在 Claude Code 里，盒子换不了它的模型
- */
-async function isTeamSession(sessionId: string): Promise<boolean> {
-  if (isExternalTeamId(sessionId)) return externalTeamExists(sessionId)
-  return Boolean((await loadExecutionOptions(sessionId))?.team)
-}
-
-/** 判「这一轮改没改过工程」「验收后改没改过」时，往回看多少条队员交活记录 */
-const TEAM_ACTIVITY_LOOKBACK = 50
-
-/**
- * 交付闸：没过验收就收尾时，替制作人补一句（见 `core/team/teamSession.ts`）。
- *
- * 顺带记下制作人自己改工程的时刻（队员的改动 `team_send` 已经记在 activity 里），
- * 收尾时拿它对任务板：这一轮改了工程、旧账却没人动，补一句（见 `core/team/boardRecap.ts`）。
- */
-function attachTeamGate(
-  agent: Agent,
-  ctx: SessionContext,
-  options: SessionExecutionOptions,
-  allTools: Array<{ name: string; unrealBox: ToolMeta }>,
-  emit: (channel: string, payload: unknown) => void
+/** 思考档位被降了一档：界面在时间线上说一声。文案归渲染层（双语） */
+function notifyThinkingDowngraded(
+  sender: WebContents,
+  sessionId: string,
+  info: { model: string; from: string; to: string }
 ): void {
-  const team = ctx.team
-  if (!team || !options.team) return
-  const riskOf = callRiskOf(allTools)
-  const setState = async (next: TeamState): Promise<void> => {
-    options.team = next
-    await saveExecutionOptions(ctx.sessionId, options)
-  }
-  // 开始事件上才有参数（按参数算风险，dry_run 不算写），结束事件上才知道成没成
-  const writing = new Set<string>()
-  agent.subscribe(async (event) => {
-    if (event.type === 'tool_execution_start') {
-      // 不认识的工具按写算，同审批门：不认识的一律从严
-      if ((riskOf(event.toolName, event.args) ?? 'destructive') !== 'safe') {
-        writing.add(event.toolCallId)
-      }
-      return
-    }
-    if (event.type !== 'tool_execution_end' || !writing.delete(event.toolCallId)) return
-    if (event.isError || !options.team) return
-    const next = noteWrite(options.team)
-    if (next) {
-      await setState(next)
-      // 验收标签要从「未过」变成「改动后未重验」
-      emit('agent-v3:team-board', { sessionId: ctx.sessionId })
-    }
-  })
-  agent.subscribe(
-    createTeamGate({
-      getState: () => options.team!,
-      setState,
-      followUp: (text) => agent.followUp({ role: 'user', content: text, timestamp: 0 }),
-      report: (message) =>
-        emit('agent-v3:notice', { sessionId: ctx.sessionId, message, level: 'info' }),
-      awaitTeam: (signal) => awaitTeamWork(ctx.team, signal),
-      checkBoard: async (state) => {
-        const since = state.roundStartedAt
-        if (since === undefined) return null
-        const activity = await team.store.activity(TEAM_ACTIVITY_LOOKBACK)
-        if (!changedSince(since, state.lastWriteAt, activity)) return null
-        const stale = carryOverTasks(await team.store.board(), since)
-        return stale.length > 0 ? buildBoardNudge(stale, Date.now()) : null
-      }
-    })
-  )
-}
-
-/**
- * 开局摆给制作人看的任务板旧账（见 `core/team/boardRecap.ts`）。
- * 不是工作室、没有旧账、读不到任务板都给空串 —— 它是提醒，不能挡住这一轮。
- */
-async function teamCarryOverBlock(
-  ctx: SessionContext,
-  options: SessionExecutionOptions
-): Promise<string> {
-  const since = options.team?.roundStartedAt
-  if (!ctx.team) return ''
-  // 用户在任务板上辞了人：告诉制作人一声（只说一次），免得它接着给这个人派活
-  const dismissed = await ctx.team.store
-    .takeUnnotifiedDismissals()
-    .then(formatUserDismissals)
-    .catch(() => '')
-  if (since === undefined) return dismissed
-  try {
-    const board = formatBoardCarryOver(
-      carryOverTasks(await ctx.team.store.board(), since),
-      Date.now()
-    )
-    return [dismissed, board].filter(Boolean).join('\n\n')
-  } catch {
-    return dismissed
-  }
-}
-
-/** 正在看护的编辑器，按会话记。一轮结束（`finally` 里）就停 */
-const editorWatchBySession = new Map<string, () => void>()
-
-function stopEditorWatch(sessionId: string): void {
-  editorWatchBySession.get(sessionId)?.()
-  editorWatchBySession.delete(sessionId)
-}
-
-/** 给用户看的那一句（界面提示）。给制作人看的在 `buildCrashNotice` */
-function watchNotice(event: EditorWatchEvent): string {
-  if (event.kind === 'crashed') {
-    return `编辑器已崩溃${event.reason ? `（${event.reason.slice(0, 120)}）` : ''}，正在自动重新打开工程…`
-  }
-  if (event.kind === 'recovered') {
-    return `编辑器已重新打开并连接（用时 ${Math.round(event.waitedMs / 1000)} 秒），已通知制作人。`
-  }
-  return `编辑器自动恢复失败：${event.why}`
-}
-
-/**
- * 工作室模式下看护这一局的编辑器：崩了自动重开，并把经过告诉制作人
- * （见 `core/team/editorWatch.ts`）。只管这一局此刻在干的那个工程。
- */
-function attachEditorWatch(
-  agent: Agent,
-  ctx: SessionContext,
-  run: ActiveAgentRun,
-  emit: (channel: string, payload: unknown) => void
-): void {
-  if (!ctx.team) return
-  stopEditorWatch(ctx.sessionId)
-  const isOurs = (projectDir: string): boolean => {
-    const current = run.scope?.connectedProject?.projectPath
-    return Boolean(current) && projectPathKey(current!) === projectPathKey(projectDir)
-  }
-  const stop = startTeamEditorWatch(isOurs, {
-    onEvent: (event) => {
-      // 记进团队的账：任务板上画成一条贯穿所有人的线（落盘失败不影响看护）
-      void ctx.team?.store
-        .recordEvent(
-          event.kind === 'crashed'
-            ? { kind: 'crashed', ...(event.reason ? { detail: event.reason.slice(0, 200) } : {}) }
-            : event.kind === 'recovered'
-              ? { kind: 'recovered' }
-              : { kind: 'recoverFailed', detail: event.why.slice(0, 200) }
-        )
-        .catch(() => undefined)
-      emit('agent-v3:notice', {
-        sessionId: ctx.sessionId,
-        message: watchNotice(event),
-        level: event.kind === 'recovered' ? 'info' : 'warning'
-      })
-      agent.steer({ role: 'user', content: buildCrashNotice(event), timestamp: Date.now() })
-    }
-  })
-  editorWatchBySession.set(ctx.sessionId, stop)
-}
-
-/**
- * 工作室模式下整轮跑在编辑器钥匙的作用域里：制作人和它派出去的每个队员，
- * 改编辑器都要排队（见 `core/team/editorKey.ts`）。普通会话原样执行。
- */
-function withTeamScope<T>(options: SessionExecutionOptions, fn: () => Promise<T>): Promise<T> {
-  return options.team && options.mode !== 'ask' ? runWithEditorKey(fn) : fn()
+  if (sender.isDestroyed()) return
+  sender.send('agent-v3:thinking-downgraded', { sessionId, ...info })
 }
 
 export interface AgentV3ExecuteArgs {
@@ -1029,508 +598,6 @@ export interface AgentV3ContinueArgs {
 }
 
 /**
- * 项目库里登记过的工程（首页导入/新建时写进 SQLite 的那张 `projects` 表）。
- *
- * 对话上的工程戳只有名字，路径只有「盖戳那一刻正连着」才会记下来。
- * 但盒子其实是知道路径的 —— 用户自己在首页登记过。以前没人把这两边接上：
- * 一条归入 test222 的对话，模型为了找它的 `.uproject` 从 C:/ 开始整盘扫，
- * 而答案就躺在库里。
- */
-function projectLibrary(): LibraryProjectRef[] {
-  try {
-    return getAllProjects(getPublicDatabase()).map((record) => ({
-      projectName: record.projectName,
-      projectPath: record.projectPath,
-      engineVersion: record.EngineAssociation
-    }))
-  } catch (error) {
-    // 数据库没起来 / 表还没建时按「库里没有」处理。补路径是锦上添花，
-    // 不该让整轮对话起不来
-    console.warn('[AgentV3] 读取项目库失败，跳过路径补全:', error)
-    return []
-  }
-}
-
-/**
- * 算出这一轮该操作哪个 UE 项目。
- *
- * **项目对项目**：对话归属哪个工程，指令就发给哪个工程；它没开着，
- * 这条对话就没有引擎能力（`engineAvailable: false`），而不是顺手操作旁边那个。
- * 没有归属的纯对话才跟着当前活跃项目走（projectManager 取最近连接的那个）。
- *
- * 算出来的 `targetConnectionId` 由调用方用 `runWithTargetConnectionId()`
- * 绑到本次执行流上 —— 不再写进模块级变量。两个会话并发时，模块级变量会被
- * 后来者覆盖，指令就静默发到别的工程上了（V2 时代出过一次，换个形式又会再出）。
- */
-function resolveTargetProject(sessionProject?: SessionProjectRef | null): SessionProjectScope {
-  try {
-    return resolveSessionScope(
-      sessionProject,
-      projectManager.getInteractiveProjects(),
-      currentProjectForFlow(),
-      projectLibrary()
-    )
-  } catch {
-    // 项目服务没起来时按「不指定」处理，别让整个请求失败
-    return { engineAvailable: true, outOfScopeProjects: [] }
-  }
-}
-
-/**
- * 纯对话该跟着哪个工程走。
- *
- * 默认是 `getCurrentProject()`（最近连上的那个）。但**执行流上已经绑了目标时
- * 以那个为准** —— `open_project` 打开新工程之后会把这一轮切过去
- * （见 `tools/adapted/project/awaitProjectLive.ts`），此时命令实际的去处是那个
- * 新工程，而「最近连上的」可能是同一时刻用户手动开的另一个。跑到一半重新体检
- * 引擎（`refreshEngine`）时如果按后者算，工具清单和环境块会指向一个和命令去处
- * 不同的工程 —— 那正是这套上下文机制要消灭的矛盾。
- *
- * 一轮**开始**时调用则拿不到目标（还没进 `runWithTargetConnectionId`），
- * 自然退回原来的行为。
- *
- * ## 绑着的编辑器中途没了就退回「最近连上的那个」，**但不动执行流**
- *
- * 这里一度会顺手把死目标摘掉，想让「环境块说 B、命令发往死掉的 A」这个矛盾
- * 消失。那样更糟：摘掉之后底层在恰好一个连接时会回退，命令**悄悄**落进 B；
- * 留着死 id 则会当场报「客户端不存在或已断开」，是能看见的失败。
- * 而且 `projectPath` 是崩溃重启自愈唯一的锚，删了就再也认不回那个工程。
- * 详见 `core/projectTargetContext.ts` 里那段说明。
- */
-export function currentProjectForFlow(): ConnectedProjectRef | undefined {
-  const targetId = getTargetConnectionId()
-  const bound = targetId ? projectManager.getProject(targetId) : undefined
-  if (bound?.isConnected && bound.interactive !== false) return bound
-
-  return projectManager.getCurrentProject()
-}
-
-/**
- * 盒子知道的所有工程，给 `set_session_project` 挑。
- *
- * 两份合起来：项目库里登记过的（用户在首页导入/新建的，工程关着也查得到）
- * 加上此刻连着的（可能是用户手动打开、还没登记进库的）。少了任何一半，
- * 模型点名一个明明存在的工程会被回「盒子里没有这个工程」。
- */
-export function sessionProjectCandidates(): SessionProjectCandidate[] {
-  const connected = (() => {
-    try {
-      return projectManager.getInteractiveProjects()
-    } catch {
-      return []
-    }
-  })()
-  const isLive = (projectPath?: string | null): boolean =>
-    connected.some(
-      (item) => projectPathKey(item.projectPath) === projectPathKey(projectPath ?? undefined)
-    )
-
-  const library = projectLibrary().map((record) => ({
-    projectName: record.projectName ?? '',
-    ...(record.projectPath ? { projectPath: record.projectPath } : {}),
-    ...(record.engineVersion ? { engineVersion: record.engineVersion } : {}),
-    connected: isLive(record.projectPath)
-  }))
-
-  const known = new Set(library.map((item) => projectPathKey(item.projectPath)))
-  const extras = connected
-    .filter((item) => !known.has(projectPathKey(item.projectPath)))
-    .map((item) => ({
-      projectName: item.projectName,
-      ...(item.projectPath ? { projectPath: item.projectPath } : {}),
-      ...(item.engineVersion ? { engineVersion: item.engineVersion } : {}),
-      connected: true
-    }))
-
-  return [...library, ...extras].filter((item) => item.projectName)
-}
-
-/**
- * 把新归属写回执行记录，让「从断点继续」认同一个工程。
- *
- * ## 写的是 `sessionProject`，不是 `project`
- *
- * 那两个字段是两件事：`project` 是**这一轮打到了哪个工程**（`execute` 开局写的），
- * `sessionProject` 是**这条对话属于谁**（只有模型改归属时才写）。挤在一个字段里
- * 会出两种错：从没绑过、只是恰好在某个工程上跑过的对话，续跑时看起来像被钉住了；
- * 而模型明确「解除归属」之后那个字段被删掉，续跑的 `??` 就顺着掉到渲染层
- * 传下来的旧戳上，把刚解除的归属原样复活 —— 而工具刚跟用户说过「已解除」。
- * 所以解除要落成一个**显式的 `null`**，它和「从来没写过」必须分得开。
- *
- * ## 直接存调用方手上那一份，不再读一遍盘
- *
- * 以前这里是 load-modify-save。`await` 那一下留出一个窗口：`/goal` 的状态机
- * 在窗口里把轮次和改动台账写进了同一个文件，而这边拿着窗口**之前**读到的快照
- * 覆盖回去 —— 复核轮次回退，台账清空，续跑重跑一遍已经做完的复核。
- * 调用方给的 `live` 本来就是那个正在用、已经校验过的对象，直接存它，窗口就没了。
- *
- * 失败只记日志不抛：归属在执行流上和渲染层上都已经改过了，为了一次落盘失败
- * 让工具调用报错，会让模型以为换归属没成功而去重试。
- */
-export async function persistSessionProject(
-  sessionId: string,
-  project: SessionProjectCandidate | null,
-  live: SessionExecutionOptions,
-  /**
-   * 盘上那份 `mode`，续跑那条路要给。
-   *
-   * `resumeExecutionOptions` 把档位单向夹到 `ask`，那是**这一次运行**的约束，
-   * 不是会话的属性。连着夹子一起落盘的话，一次只读续跑就把会话永久钉成只读。
-   */
-  modeOnDisk?: SessionExecutionOptions['mode']
-): Promise<void> {
-  /*
-   * 只落盘，**不写表** —— 表（`core/sessionBinding.ts`）已经由调用方写过了，
-   * 那是唯一的写入口。这里写的是它的影子，供盒子重启后重新灌回来。
-   */
-  live.sessionProject = project
-    ? {
-        projectName: project.projectName,
-        ...(project.projectPath ? { projectPath: project.projectPath } : {}),
-        // 引擎版本一起存：表里有、界面上渲得出来，这儿丢掉就是冷启动之后
-        // 环境块里没有版本而胶囊上写着 5.5
-        ...(project.engineVersion ? { engineVersion: project.engineVersion } : {})
-      }
-    : null
-
-  try {
-    await saveExecutionOptions(sessionId, modeOnDisk ? { ...live, mode: modeOnDisk } : live)
-  } catch (error) {
-    console.warn(
-      `[AgentV3] 会话 ${sessionId} 的新工程归属没写进执行记录:`,
-      (error as Error).message
-    )
-  }
-}
-
-/**
- * 跑到一半再体检一次引擎，状态没变就回 undefined。
- *
- * ## 为什么需要它
- *
- * 工具清单是一轮开始时按当时的连接状态定的。而这一轮里模型完全可能**自己把
- * 工程打开**：`project_manage` 的 `open_project` 会等编辑器连上、并把这一轮的
- * 目标切过去。不重新体检的话，模型手上仍然一个 `ue.*` 都没有，只能请用户
- * 再发一条消息 —— 而盒子该做的全做完了，就差把工具递给它。
- *
- * ## 归属以执行流上那份为准，不是随消息带下来的那份
- *
- * `sessionProject` 是渲染层在**收到消息那一刻**的快照。模型这一轮里调
- * `set_session_project` 换了归属之后它就过期了 —— 继续按它算的话，作用域会一直
- * 停在旧工程：旧工程没开着就永远是 `engineAvailable: false`（模型换完归属还是
- * 一个引擎工具都拿不到），旧工程开着更糟（环境块一直写着旧工程名，而命令已经
- * 发往新工程，提示词还告诉模型环境块比对话可信）。所以每次先问执行流。
- *
- * ## 判重分两层，先便宜的
- *
- * 换工具清单和系统提示词会改掉请求前缀，厂商的 Prompt Cache 要重算一次，
- * 所以只有真的变了才换。但**判重本身也不能贵**：完整的
- * `resolveTargetProject()` 里带一次 `SELECT * FROM projects`（连 `projectData`
- * 那几个大字段一起拉出来），一轮几十步就是几十次全表读，全压在主进程那条
- * 既跑 IPC 又跑 UE WebSocket 的事件循环上。
- *
- * 所以先算一个纯内存的粗签名（有没有连接、连着哪些、目标是谁、归属是谁）——
- * 它没变就直接回 undefined，一次库都不读。只有粗签名动了才去做完整解析，
- * 再用细签名确认这次变化确实影响到了模型看得见的东西。
- */
-export function createEngineRefresher(
-  sessionId: string,
-  initial: SessionProjectScope,
-  /** 作用域变了就通知一声。宿主拿它把 `run.scope` 更到最新，插话那条路才不会看错工程 */
-  onScope?: (scope: SessionProjectScope) => void
-): () => EngineFacts | undefined {
-  /** 这一轮此刻真正的归属：模型改过就用改过的，没改过才用消息带下来的 */
-  // 归属只有一个来源：那张表。以前这里要在「渲染层的戳」和「这一轮改过的值」
-  // 之间挑一个，挑错就是工具清单和环境块停在旧工程上
-  const currentStamp = (): SessionProjectRef | null | undefined => getSessionBinding(sessionId)
-
-  /** 纯内存的粗签名。读它一次的代价是几个数组访问，不碰数据库 */
-  const cheapSignature = (): string => {
-    const stamp = currentStamp()
-    const connected = (() => {
-      try {
-        return projectManager
-          .getInteractiveProjects()
-          .map((project) => project.connectionId)
-          .sort()
-          .join(',')
-      } catch {
-        return ''
-      }
-    })()
-    return [
-      isUeConnected(),
-      connected,
-      getTargetConnectionId() ?? '',
-      stamp === null ? '(none)' : (stamp?.projectPath ?? stamp?.projectName ?? '')
-    ].join('|')
-  }
-
-  /*
-   * 细签名把**模型看得见的每一样**都算进去。
-   *
-   * 只看「有没有引擎工具」和「目标是谁」是不够的：对话钉在一个没开着的工程上、
-   * 用户中途开了另一个工程时，这两样都没变（还是没工具、还是没目标），
-   * 变的是 `outOfScopeProjects` —— 而环境块正是靠它才不会去劝一个明明连着引擎
-   * 的人装插件。漏掉它，那句话就一直挂在那儿。
-   *
-   * **工程路径同理，而且更隐蔽。** 环境块会印出路径，还会在缺路径时专门说一句
-   * 「盒子不知道 X 在哪，去问用户，别满盘找 .uproject」。老对话的戳只有名字，
-   * 模型用 `set_session_project` 给它补上路径之后，名字、连接、越界清单一样都
-   * 没变 —— 漏掉路径的话这次刷新会被判成「没变化」，那句「去问用户」就一直
-   * 挂在提示词里，问的是一个盒子刚刚记下来的路径。
-   */
-  const signature = (scope: SessionProjectScope): string =>
-    [
-      engineToolsAvailable(scope),
-      scope.targetConnectionId ?? '',
-      scope.connectedProject?.projectName ?? '',
-      scope.connectedProject?.projectPath ?? '',
-      scope.sessionProject?.name ?? '',
-      scope.sessionProject?.path ?? '',
-      scope.sessionProject?.engineVersion ?? '',
-      scope.sessionProject?.connected ?? '',
-      [...(scope.outOfScopeProjects ?? [])].sort().join(',')
-    ].join('|')
-
-  let lastCheap = cheapSignature()
-  let last = signature(initial)
-
-  return () => {
-    const cheap = cheapSignature()
-    if (cheap === lastCheap) return undefined
-    lastCheap = cheap
-
-    // 这里不用 try/catch：`resolveTargetProject` 自己整段兜住了，回的是
-    // 「不指定」那份默认值，抛不出来
-    const scope = resolveTargetProject(currentStamp())
-
-    const next = signature(scope)
-    if (next === last) return undefined
-    last = next
-
-    /*
-     * 把新作用域交还给这一轮的运行记录。
-     *
-     * `run.scope` 是插话那条路唯一的判据：抓闪存时按它决定去问哪个编辑器，
-     * 注入前又拿它核对「这张快照是不是这一轮盯着的工程」。它以前只在开跑那一刻
-     * 写一次，于是 `open_project` 把这一轮切到新工程之后，用户对着**新**编辑器
-     * 选中一个 Actor 插一句话，会被一句「这条插话是在「新工程」上抓的，而正在跑的
-     * 这一轮盯着「旧工程」」整条拒掉 —— 用户插不进 agent 刚替他打开的那个工程。
-     * 反向更糟：闪存照旧从旧工程抓，抓来的选区被拼进一轮正在写新工程的对话里。
-     *
-     * **只在新作用域真有工程时才换。** 插话那条路分两次 IPC 读它（先抓闪存、
-     * 后核对），中间这一下要是把它换成一个没有工程的作用域（模型刚把归属改到
-     * 一个没开着的工程），核对必然失败，而且连拒绝信息里都写不出工程名 ——
-     * 用户只会看到一句自相矛盾的话。没工程可换时留着上一份，至少还说得出人话。
-     */
-    if (scope.connectedProject) onScope?.(scope)
-
-    console.log(`[AgentV3] 会话 ${sessionId} 轮内引擎状态变了：${last}`)
-    return {
-      ueConnected: engineToolsAvailable(scope),
-      project: connectedProjectSummary(scope),
-      sessionProject: scope.sessionProject,
-      outOfScopeProjects: scope.outOfScopeProjects
-    }
-  }
-}
-
-/**
- * 绑到执行流上的目标：连接 id **加上工程路径**。
- *
- * 路径不是可有可无的补充说明 —— 它是编辑器重启后认回新连接的唯一依据。
- * connectionId 只代表一次连接，编辑器崩一次回来就换一个，旧的那条在断开时
- * 已经被 `deleteProject()` 删了。只绑 id 的话，这一轮剩下的命令会一直发往
- * 那个死 id，而盒子界面上明明写着已连接（见 `core/projectTargetContext.ts`）。
- *
- * `sessionScoped` 是 `project_manage` 打开新工程后能不能把这一轮切过去的闸：
- * 用户给对话盖过工程戳时不许切（那是「项目对项目」要挡的越界），纯对话
- * 则跟着新打开的工程走 —— 否则工具刚把工程启动起来，这一轮剩下的命令还全
- * 发往旧工程，用户得自己去界面上切一次。
- */
-/**
- * 冷启动续跑时，用执行记录给归属表播一颗种子。
- *
- * 三态照 `sessionProject` 的定义走：**缺省**（模型从没动过归属）才退回
- * `project` —— 那是上一轮实际打到的工程，续跑照它走比重新按「最近连上的」
- * 猜安全；**`null`** 是模型明确解除过，必须原样传下去，`?? project` 会把
- * 刚解除的归属复活。
- */
-export function savedBindingSeed(
-  saved: SessionExecutionOptions | undefined
-): SessionProjectRef | null | undefined {
-  return saved?.sessionProject !== undefined ? saved.sessionProject : saved?.project
-}
-
-function targetRef(
-  sessionId: string,
-  scope: SessionProjectScope
-): {
-  connectionId?: string
-  projectPath?: string
-  sessionId?: string
-} {
-  return {
-    ...(scope.targetConnectionId ? { connectionId: scope.targetConnectionId } : {}),
-    ...(scope.connectedProject?.projectPath
-      ? { projectPath: scope.connectedProject.projectPath }
-      : {}),
-    // 归属不往这儿抄第二份 —— 只带 sessionId，要用的时候去 `sessionBinding` 查
-    sessionId
-  }
-}
-
-/**
- * 闪存块 —— 拼在用户这句话前面的那段「你说话时编辑器长什么样」。
- *
- * **主进程从不自己抓快照。** 它只把渲染层在**提交那一刻**抓好的那份拼进去。
- * 抓取必须发生在用户按下发送的瞬间：排队的消息要等上一轮跑完（可能几分钟），
- * 普通消息前面还隔着一次知识库检索，到 `execute` 才抓就已经不是「那一刻」了。
- *
- * 这里只做一件额外的事：核对工程。核不上就不拼，宁可让模型少一份上下文，
- * 也不能让它拿着 A 工程的选区在 B 工程上动手。
- */
-function editorSnapshotBlock(
-  snapshot: EditorSnapshot | null | undefined,
-  scope: SessionProjectScope,
-  sessionId: string
-): string {
-  if (!snapshot) return ''
-  if (!snapshotMatchesScope(snapshot, scope)) {
-    console.warn(
-      `[AgentV3] 会话 ${sessionId} 的闪存快照来自 ${snapshot.project.projectName || '(未知工程)'}，` +
-        `而这一轮的目标是 ${scope.connectedProject?.projectName || '(无)'} —— snapshot-scope-mismatch，不拼块`
-    )
-    return ''
-  }
-
-  const block = formatEditorSnapshotBlock(snapshot)
-  /*
-   * 成功也打一行 —— 这是**唯一**能从外面看出「闪存到底进没进去」的地方。
-   *
-   * 闪存本身在界面上完全不显示，模型又不会自报它看到了什么。没有这一行的话，
-   * 验收和排查只能靠模型的回答反推「它大概是看见了吧」，那是猜。
-   *
-   * 只打摘要不打全文：块里带着用户的资产路径和节点名，几十行一条消息，
-   * 刷屏之外还等于把工程内容抄进日志文件。要看全文去翻 transcript 的 JSONL。
-   */
-  const focus = snapshot.focus
-  console.log(
-    `[AgentV3] 会话 ${sessionId} 带上闪存：工程=${snapshot.project.projectName || '(未知)'} ` +
-      `抓于=${snapshot.capturedAt} ` +
-      `焦点=${focus.focusedEditor?.type ?? 'none'}/${focus.focusedEditor?.name ?? '-'} ` +
-      `图=${focus.focusedGraph?.name ?? '-'} ` +
-      `节点=${focus.selectedNodeCount ?? 0} Actor=${focus.selectedActorCount ?? 0} ` +
-      `资产=${focus.contentBrowser?.selectedAssetCount ?? 0} 块长=${block.length}`
-  )
-  return block
-}
-
-/**
- * 工具实际会操作的那个工程的摘要，进系统提示词的 `<environment>` 块。
- *
- * 以前提示词只在**没连引擎**时说一句话，连上了反而什么都不告诉模型 ——
- * 它不知道现在开的是哪个工程、什么引擎版本，只能靠工具一轮轮去问。
- *
- * 只取 projectManager 内存里现成的三样。当前关卡、Nanite/Lumen 开关、
- * 插件列表这些要发 RPC，大部分对话用不上，让模型需要时自己调
- * `editor_get_project_info` 更划算。
- */
-function connectedProjectSummary(
-  scope: SessionProjectScope
-): { name: string; engineVersion?: string; path?: string } | undefined {
-  const project = scope.connectedProject
-  if (!project) return undefined
-  return {
-    name: project.projectName,
-    ...(project.engineVersion ? { engineVersion: project.engineVersion } : {}),
-    ...(project.projectPath ? { path: project.projectPath } : {})
-  }
-}
-
-/**
- * 展开进 SessionContext 字面量。没有工程时展开成空，不塞一个 undefined 进去。
- *
- * 两个字段分开给：`project` 是工具够得着的那个（连着的），`sessionProject` 是
- * 这条对话挂在哪个工程下的。两者可能不是同一个，见 `core/sessionScope.ts`。
- */
-function withProject(scope: SessionProjectScope): {
-  project?: { name: string; engineVersion?: string; path?: string }
-  sessionProject?: SessionProjectScope['sessionProject']
-  outOfScopeProjects?: string[]
-} {
-  const project = connectedProjectSummary(scope)
-  return {
-    ...(project ? { project } : {}),
-    ...(scope.sessionProject ? { sessionProject: scope.sessionProject } : {}),
-    ...(scope.outOfScopeProjects?.length ? { outOfScopeProjects: scope.outOfScopeProjects } : {})
-  }
-}
-
-/**
- * 这一轮到底给不给引擎工具。
- *
- * 两个条件都要：机器上真有连接（`isUeConnected`，看的是 WebSocket 连接数），
- * 且这条对话的工程就是连着的那个（`engineAvailable`）。后者是「项目对项目」的
- * 落点 —— 对话挂在 test222 下、开着的却是别的工程时，这里返回 false，
- * ue.* 工具整个不注册，模型想越界也没有手。
- */
-function engineToolsAvailable(scope: SessionProjectScope): boolean {
-  return isUeConnected() && scope.engineAvailable
-}
-
-/**
- * 这一轮的运行时信封。
- *
- * 每条用户消息带一份，写进 transcript 之后就再也不动 —— 模型据此分辨
- * 「哪条状态是现在的」。修的是那条隔夜 `not_running` 被当成当前状态的 bug，
- * 完整来龙去脉见 `agent-v3/core/runtimeEnvelope.ts` 的文件头。
- *
- * `engineLink` 是**一个字段三个状态**，不是两个布尔。以前是
- * `connectedAtRunStart` + `engineToolsAvailable`，真正有意义的是它们的组合 ——
- * (false, true) 才表示「用户连着，只是没连这条对话的工程」。模型得先做一次合取
- * 推导，于是提示词里要写一句话教它怎么推。三个状态直接说出来就没有那句话了。
- */
-function buildRuntimeEnvelope(scope: SessionProjectScope, scopeId: string): RuntimeEnvelope {
-  const target = connectedProjectSummary(scope)
-
-  return {
-    runtimeScopeId: scopeId,
-    observedAt: formatLocalNow(),
-    engineLink: engineToolsAvailable(scope)
-      ? 'target'
-      : // 连着、但不是这条对话的工程。和「一个都没连」分开说，否则模型会去劝
-        // 一个明明连着引擎的人装插件
-        isUeConnected()
-        ? 'other_project'
-        : 'none',
-    // `path` → `path_on_record`：信封里那个键名自己带着「这是登记值，不是刚查过」
-    ...(target
-      ? {
-          targetProject: {
-            name: target.name,
-            ...(target.engineVersion ? { engineVersion: target.engineVersion } : {}),
-            ...(target.path ? { pathOnRecord: target.path } : {})
-          }
-        }
-      : {}),
-    ...(scope.sessionProject
-      ? {
-          sessionProject: {
-            name: scope.sessionProject.name,
-            ...(scope.sessionProject.engineVersion
-              ? { engineVersion: scope.sessionProject.engineVersion }
-              : {}),
-            ...(scope.sessionProject.path ? { pathOnRecord: scope.sessionProject.path } : {})
-          }
-        }
-      : {}),
-    ...(scope.outOfScopeProjects?.length ? { outOfScopeProjects: scope.outOfScopeProjects } : {})
-  }
-}
-
-/**
  * 把这一轮的缓存表现打进日志。
  *
  * 没有这一条就没资格说「缓存改善了」—— 改完前后唯一能比的数就在这里。
@@ -1581,56 +648,6 @@ function emitContextUsage(
   } catch (error) {
     // 用量只是个指示器，算不出来不该影响这一轮对话
     console.warn(`[AgentV3] 会话 ${sessionId} 统计上下文用量失败:`, error)
-  }
-}
-
-/**
- * 这台机器上有没有「用户视角的」UE 连接。
- *
- * 底数还是 WebSocket 连接数，而不是 projectManager 的工程数 —— 插件连上到
- * 发出 project.info 之间有几秒空窗，那几秒里连接是真的、工程信息还没到，
- * 按连接数算才不会把它误判成没连。
- *
- * 但要减掉**已经认出来**的无头连接：commandlet、`-unattended`、`-nullrhi`
- * 那些跑批进程也走同一个端口连进来（见 `services/project/types.ts` 的
- * `interactive`）。真机上就栽在这里：用户把编辑器关了，一个跑完没退的验证
- * 进程还占着连接，模型照着连接数对用户说「现在连着 MetaHumanDoubaoFullDuplex」，
- * 而那个工程用户十分钟前就关了。
- *
- * 没认出来的（还在空窗期的）仍然算连着，所以这个减法只会让判断更准，
- * 不会把真编辑器判掉。
- */
-function isUeConnected(): boolean {
-  try {
-    const sockets = serviceManager.getWebSocketService().getConnectionCount()
-    return sockets - projectManager.getNonInteractiveProjects().length > 0
-  } catch {
-    // 服务还没起来时按未连接处理，而不是让整个请求失败
-    return false
-  }
-}
-
-/**
- * 给运行时状态补上持久化配置和现成的客户端配置片段。
- *
- * 界面在**服务没启动时**也要能显示地址和令牌 —— 用户的典型顺序是
- * 「先把配置粘进 Claude Code，再回来开服务」。只回 `status()` 的话
- * 停止状态下 url/token 都是 undefined，那一步就做不了。
- */
-async function withHostSettings(status: McpServerHostStatus): Promise<
-  McpServerHostStatus & {
-    settings: { enabled: boolean; port: number; token: string; includeMutating: boolean }
-    url: string
-    clientConfig: string
-  }
-> {
-  const settings = await readHostSettings()
-  return {
-    ...status,
-    settings,
-    // 停止时 status.url 是 undefined，用配置里的端口算一个出来
-    url: status.url ?? hostUrl(settings),
-    clientConfig: clientConfigSnippet(settings)
   }
 }
 
@@ -1714,11 +731,7 @@ export function registerAgentV3IPC(): void {
   /** 输入框上方那行「当前目标」。这条会话没有目标给 null */
   ipcMain.handle('agent-v3:goal-state', async (_event, args: { sessionId?: string }) => {
     if (typeof args?.sessionId !== 'string' || !args.sessionId) return { success: true, goal: null }
-    const goal = (await loadExecutionOptions(args.sessionId).catch(() => undefined))?.goal
-    return {
-      success: true,
-      goal: goal ? { objective: goal.objective, settled: goal.settled } : null
-    }
+    return { success: true, goal: await readGoalState(args.sessionId) }
   })
 
   /**
@@ -1735,207 +748,6 @@ export function registerAgentV3IPC(): void {
     delete options.goal
     await saveExecutionOptions(sessionId, options)
     event.sender.send('agent-v3:goal-state', { sessionId })
-    return { success: true }
-  })
-
-  /** 工作室模式的任务板面板：名册、任务、留言、验收结论。不是工作室的会话给 null */
-  /** 「外部团队」页：Claude Code 当大脑的那些团队（`ext-*`），最近的在前 */
-  ipcMain.handle('agent-v3:external-teams', async () => ({
-    success: true,
-    teams: await listExternalTeams()
-  }))
-
-  ipcMain.handle('agent-v3:team-state', async (_event, args: { sessionId?: string }) => {
-    if (typeof args?.sessionId !== 'string' || !args.sessionId) return { success: true, team: null }
-    return { success: true, team: await readTeamState(args.sessionId) }
-  })
-
-  /**
-   * 用户在任务板上点「重开」：卡住的那件改回待办，下一轮开局制作人会看到
-   * （`boardRecap.ts` 的旧账里带「用户重开」）。
-   *
-   * 这一轮正跑着也允许：任务板是一份文件，这里只改一项。制作人下一轮开局一定看得到；
-   * 这一轮要是改过工程，收尾对账会重读任务板，当场就能看到 —— 这是好事，不用拦。
-   */
-  ipcMain.handle(
-    'agent-v3:team-task-reopen',
-    async (event, args: { sessionId?: string; taskId?: string }) => {
-      const sessionId = args?.sessionId
-      const taskId = args?.taskId
-      if (typeof sessionId !== 'string' || !sessionId || typeof taskId !== 'string' || !taskId) {
-        return { success: false, error: 'sessionId 和 taskId 都要给' }
-      }
-      if (!(await isTeamSession(sessionId))) {
-        return { success: false, error: '这条 session 不是团队模式' }
-      }
-      const store = createTeamStore(teamDirsFor(sessionId))
-      const before = (await store.board()).find((task) => task.id === taskId)
-      if (!before) {
-        return { success: false, error: `任务板上没有 ${taskId}` }
-      }
-      await store.patchBoard([{ id: taskId, status: 'todo', reopenedAt: Date.now() }])
-      // 打回是履历里分量最重的一条：记到干这件活的那个模型头上。记不上不影响重开本身。
-      // 只有交过货（done）的才算「被用户打回」：卡住（blocked）重开多半是环境问题，
-      // 而且活动记录分不清是哪件活，记下去只会冤枉上一件交货的模型
-      if (before.status === 'done') {
-        await recordReopen(store, taskId, createTrackRecord(trackRecordFile()).add).catch(
-          (error: unknown) => console.warn('[team] 打回没记进履历:', error)
-        )
-      }
-      event.sender.send('agent-v3:team-board', { sessionId })
-      return { success: true }
-    }
-  )
-
-  /**
-   * 用户在成果架上「重开」一件停下的活：任务板上加一项挂着「用户重开」的待办，
-   * 下一轮开局制作人在旧账里看到它，派不派、派给谁它定（见 `reopenedJobTask`）。
-   *
-   * 和上面的任务重开一样，这一轮正跑着也允许：改的只是两本账。
-   */
-  ipcMain.handle(
-    'agent-v3:team-job-reopen',
-    async (event, args: { sessionId?: string; jobId?: string }) => {
-      const sessionId = args?.sessionId
-      const jobId = args?.jobId
-      if (typeof sessionId !== 'string' || !sessionId || typeof jobId !== 'string' || !jobId) {
-        return { success: false, error: 'sessionId 和 jobId 都要给' }
-      }
-      if (!(await isTeamSession(sessionId))) {
-        return { success: false, error: '这条 session 不是团队模式' }
-      }
-      const store = createTeamStore(teamDirsFor(sessionId))
-      const job = await store.reopenJob(jobId)
-      if (!job) {
-        return { success: false, error: `${jobId} 不是一件停下的活` }
-      }
-      await store.patchBoard([reopenedJobTask(job, job.reopenedAt ?? Date.now())])
-      event.sender.send('agent-v3:team-board', { sessionId })
-      return { success: true }
-    }
-  )
-
-  /**
-   * 用户在任务板上给一个队员换模型。
-   *
-   * 这一轮正跑着也允许：派活在轮到它开工那一刻才读名册定模型，所以正在干的那件不受影响，
-   * 下一件就用新的。记成「用户定的」，制作人改设定时会看到、除非用户开口不再改。
-   */
-  ipcMain.handle(
-    'agent-v3:team-member-model',
-    async (
-      event,
-      args: { sessionId?: string; name?: string; providerId?: string; modelId?: string }
-    ) => {
-      const { sessionId, name, providerId, modelId } = args ?? {}
-      if (!sessionId || !name || !providerId || !modelId) {
-        return { success: false, error: 'sessionId、name、providerId、modelId 都要给' }
-      }
-      if (!(await loadExecutionOptions(sessionId))?.team && !(await isHybridTeam(sessionId))) {
-        return { success: false, error: '这条 session 不是团队模式' }
-      }
-      // 先过入职体检：不会调工具的模型换上去也干不了活，当场说清卡在哪比派活时才出错好
-      const models = await loadTeamModels()
-      const result = await assignMemberModel(
-        createTeamStore(teamDirsFor(sessionId)),
-        models?.candidates ?? teamModelCandidates((await readAiSettings()).providers),
-        name,
-        { providerId, modelId },
-        models?.checkup
-      )
-      if (!result.success) return result
-      event.sender.send('agent-v3:team-board', { sessionId })
-      return { success: true }
-    }
-  )
-
-  /**
-   * 用户在任务板上辞退一个队员。规矩和制作人的 `team_dismiss` 同一份（`dismissal.ts`）：
-   * 理由必填，手上有活的不能辞，没做完的任务清掉负责人，档案留底。
-   *
-   * 这一轮正跑着也允许，只要这个人手上没活：派活在轮到它开工时才读名册，
-   * 排着队的那件会因为它不在名册上而不开工。下一轮开局制作人会被告知（`teamCarryOverBlock`）。
-   */
-  ipcMain.handle(
-    'agent-v3:team-member-dismiss',
-    async (event, args: { sessionId?: string; name?: string; reason?: string }) => {
-      const { sessionId, name, reason } = args ?? {}
-      if (!sessionId || !name || typeof reason !== 'string') {
-        return { success: false, error: 'sessionId、name、reason 都要给' }
-      }
-      const hybrid = await isHybridTeam(sessionId)
-      if (!hybrid && !(await loadExecutionOptions(sessionId))?.team) {
-        return { success: false, error: '这条 session 不是团队模式' }
-      }
-      const store = createTeamStore(teamDirsFor(sessionId))
-      // 混合团队的队员跑在宿主上（`core/team/hybridTeam.ts`），谁在跑问它
-      const live = hybrid ? runningHybridTeam(sessionId)?.live : liveTeams.get(sessionId)
-      // 没在跑的时候，账上挂着的「在干」是上次被打断留下的，下一轮开局会收掉，不算手上有活
-      const running = hybrid ? live !== undefined : activeAgents.has(sessionId)
-      const openJobs = running
-        ? (await store.jobs()).filter((job) => job.endedAt === undefined)
-        : []
-      try {
-        await dismissMember(store, {
-          name,
-          by: 'user',
-          grounds: 'user',
-          reason: reason.slice(0, 500),
-          isBusy: (who) =>
-            running &&
-            (!!live?.isRunning(who) ||
-              openJobs.some((job) => job.member.toLowerCase() === who.toLowerCase()))
-        })
-      } catch (error) {
-        if (error instanceof DismissalError) {
-          return { success: false, error: error.message, errorKey: error.code }
-        }
-        throw error
-      }
-      event.sender.send('agent-v3:team-board', { sessionId })
-      return { success: true }
-    }
-  )
-
-  /** 设置「团队」页：每个模型的体检结论和履历汇总（`modelDossier.ts`） */
-  ipcMain.handle('agent-v3:team-models', async () => ({
-    success: true,
-    models: await loadModelDossiers()
-  }))
-
-  /** 设置「团队」页的「重新检测」 */
-  ipcMain.handle(
-    'agent-v3:team-model-checkup',
-    async (_event, args: { providerId?: string; modelId?: string }) => {
-      const { providerId, modelId } = args ?? {}
-      if (!providerId || !modelId) return { success: false, error: 'providerId、modelId 都要给' }
-      return recheckModel({ providerId, modelId })
-    }
-  )
-
-  /**
-   * 结束团队模式：之后这条对话回到普通对话，交付闸不再催。
-   *
-   * 任务板、队员和他们的记忆都留在盘上 —— 下次在这条对话里 `/team` 还接得上。
-   * 正在跑的时候不让结束：这一轮手上拿着团队状态，收尾时会把它写回去，等于没结束。
-   */
-  ipcMain.handle('agent-v3:team-end', async (event, args: { sessionId?: string }) => {
-    const sessionId = args?.sessionId
-    if (typeof sessionId !== 'string' || !sessionId)
-      return { success: false, error: '缺 sessionId' }
-    // 外部团队只是标记结束：它的循环在 Claude Code 里，盒子停不了
-    if (isExternalTeamId(sessionId)) {
-      const found = await endExternalTeam(sessionId)
-      if (found) event.sender.send('agent-v3:team-board', { sessionId })
-      return found ? { success: true } : { success: false, error: '没有这个外部团队' }
-    }
-    if (activeAgents.has(sessionId)) return { success: false, errorKey: 'running' }
-    const options = await loadExecutionOptions(sessionId)
-    if (!options?.team) return { success: true }
-    delete options.team
-    liveTeams.delete(sessionId)
-    await saveExecutionOptions(sessionId, options)
-    event.sender.send('agent-v3:team-board', { sessionId })
     return { success: true }
   })
 
@@ -2068,6 +880,17 @@ export function registerAgentV3IPC(): void {
     }
   )
 
+  /**
+   * 启动失败里认得出的那几类给个码，文案和「打开模型设置」按钮归渲染层。
+   * 识图缺配的说法不同（「当前模型不支持识图」），不归这个码，照旧显示原文。
+   */
+  function startupRejectionCode(error: unknown): { code?: AgentStartRejectionCode } {
+    if (error instanceof ModelNotConfiguredError && error.role !== 'vision') {
+      return { code: 'MODEL_NOT_CONFIGURED' }
+    }
+    return {}
+  }
+
   ipcMain.handle('agent-v3:execute', async (event, args: AgentV3ExecuteArgs) => {
     /*
      * 占位先抢下来，再干别的。
@@ -2191,7 +1014,10 @@ export function registerAgentV3IPC(): void {
     const goalObjective = parseGoalCommand(prompt)
     // `/team <一句话>`：开启工作室模式。和 `/goal` 并列，同样只吃掉命令词
     const teamObjective = goalObjective ? null : parseTeamCommand(prompt)
-    const promptText = goalObjective ?? teamObjective ?? prompt
+    // `/pm <要求>`：项目经理模式，底下是同一套团队（docs/项目经理模式设计-2026-11-22.md）
+    const pmObjective = goalObjective || teamObjective ? null : parsePmCommand(prompt)
+    const promptText = goalObjective ?? teamObjective ?? pmObjective ?? prompt
+    void recordSkillMentions(prompt, scope.connectedProject?.projectPath)
 
     const emit = (channel: string, payload: unknown): void => {
       if (!sender.isDestroyed()) sender.send(channel, payload)
@@ -2287,6 +1113,7 @@ export function registerAgentV3IPC(): void {
         ...(args.notebook ? { notebook: args.notebook } : {}),
         requestApproval: createApprovalRequester(sender),
         requestQuestion: createQuestionRequester(sender),
+        ...hookUiContext(sender, sessionId, emit),
         // 语音派的活才给 voice_report：用户在界面上打字跑的没人在听，给了模型只会白调。
         // 任务表在 execute 之前就登记了（见 ipc/realtimeVoice.ts 的派发顺序），所以这里查得到
         ...(isVoiceTaskSession(sessionId)
@@ -2297,6 +1124,26 @@ export function registerAgentV3IPC(): void {
         runtime: envelope,
         onUsage: (info) => emit('agent-v3:context-usage', { sessionId, ...info }),
         onCompacting: (info) => emit('agent-v3:compacting', { sessionId, ...info })
+      }
+
+      /*
+       * 用户的 `UserPromptSubmit` hook 排在最前面：被拦下的消息不该先落盘模式、
+       * 组队、上传附件。拦下的原因已经由 hook 那一行画在时间线上
+       */
+      const sessionHooks = createSessionHooks(ctx)
+      run.hooks = sessionHooks
+      stopHookStateBySession.set(sessionId, { active: false })
+      const promptHooks = sessionHooks
+        ? await sessionHooks.userPromptSubmit({
+            prompt: promptText,
+            signal: run.controller.signal
+          })
+        : { contexts: [] as HookContext[] }
+      run.controller.signal.throwIfAborted()
+      if (promptHooks.blocked !== undefined) {
+        emit('agent-v3:stopped', { sessionId })
+        notifyAgentRun({ type: 'stopped', sessionId })
+        return { success: true, stopped: true, blockedByHook: promptHooks.blocked }
       }
 
       /*
@@ -2328,7 +1175,7 @@ export function registerAgentV3IPC(): void {
        * 两套只挂一套（`activeLoop`）：新敲的命令替掉旧的。
        */
       const loop = activeLoop(
-        goalObjective ? 'goal' : teamObjective ? 'team' : null,
+        goalObjective ? 'goal' : teamObjective || pmObjective ? 'team' : null,
         previousOptions
       )
       const goalSource =
@@ -2354,14 +1201,16 @@ export function registerAgentV3IPC(): void {
           ? undefined
           : teamObjective
             ? startTeamRound(newTeamState(teamObjective))
-            : previousOptions?.team
-              ? // 沿用老团队的这一轮，记下用户刚说的话：验收员看不到对话，靠它知道目标改过什么。
-                // 截取的口径同上面的 `goal.latestRequest`
-                startTeamRound({
-                  ...previousOptions.team,
-                  latestRequest: tailOf(promptText, LATEST_REQUEST_MAX_CHARS)
-                })
-              : undefined
+            : pmObjective
+              ? startTeamRound(newTeamState(pmObjective, 'pm'))
+              : previousOptions?.team
+                ? // 沿用老团队的这一轮，记下用户刚说的话：验收员看不到对话，靠它知道目标改过什么。
+                  // 截取的口径同上面的 `goal.latestRequest`
+                  startTeamRound({
+                    ...previousOptions.team,
+                    latestRequest: tailOf(promptText, LATEST_REQUEST_MAX_CHARS)
+                  })
+                : undefined
 
       /*
        * 落盘的是**归属表**里那份，不是文件里那份。
@@ -2431,7 +1280,8 @@ export function registerAgentV3IPC(): void {
       }
       await prepareTeam(ctx, options, emit)
       run.controller.signal.throwIfAborted()
-      const { agent, selection, tools, allTools, runtime } = await createUnrealAgent(ctx)
+      const { agent, selection, tools, allTools, runtime, wasBlocked } =
+        await createUnrealAgent(ctx)
       run.agent = agent
       run.selection = selection
       run.controller.signal.throwIfAborted()
@@ -2461,6 +1311,30 @@ export function registerAgentV3IPC(): void {
         )
       }
 
+      /*
+       * 新会话的第一条消息：跑 `SessionStart`。补的话放进这条用户消息里，随会话记录落盘 ——
+       * 恢复会话、重启盒子都还在，所以只在真正的第一条跑一次
+       */
+      const sessionContexts =
+        sessionHooks && previous.length === 0
+          ? await sessionHooks.sessionStart({
+              ...(scope.connectedProject?.projectPath
+                ? {
+                    project: {
+                      path:
+                        projectRootOf(scope.connectedProject.projectPath) ??
+                        scope.connectedProject.projectPath,
+                      ...(scope.connectedProject.engineVersion
+                        ? { engineVersion: scope.connectedProject.engineVersion }
+                        : {})
+                    }
+                  }
+                : {}),
+              signal: run.controller.signal
+            })
+          : []
+      run.controller.signal.throwIfAborted()
+
       // 插话回执顺手给影子队列销号：读进上下文的那条就撤不回来了
       const bridge = createEventBridge(sender, sessionId, {
         onUserMessage: (text) => markSteerDelivered(run.pendingSteers, text),
@@ -2476,6 +1350,7 @@ export function registerAgentV3IPC(): void {
       })
       ctx.autoResumeAttempt = () => autoResume.attempts
       ctx.onModelRetry = (info) => notifyModelRetry(sender, sessionId, info, autoResume.attempts)
+      ctx.onThinkingDowngraded = (info) => notifyThinkingDowngraded(sender, sessionId, info)
       const deliver = autoResume.wrap(bridge)
       agent.subscribe(async (event) => {
         // 同步标记，赶在下面那次落盘的 await 之前：见 `ActiveAgentRun.ending`
@@ -2498,9 +1373,10 @@ export function registerAgentV3IPC(): void {
        * 都没有。模型中途把工程打开、拿到引擎工具、开始改蓝图和关卡之后，
        * 按 `tools` 记的话那些改动一条都不入账 —— 审计员会对着一张空台账签字。
        */
-      attachGoalLoop(agent, ctx, allTools, options, emit, await goalMaxRounds())
+      attachGoalLoop(agent, ctx, allTools, options, emit, await goalMaxRounds(), wasBlocked)
       attachTeamGate(agent, ctx, options, allTools, emit)
       attachEditorWatch(agent, ctx, run, emit)
+      attachStopHook(agent, sessionId, sessionHooks)
 
       // 信封拼在用户这句话前面一起发出去，于是它跟着这条消息一起落进 JSONL，
       // 之后再也不会被改写 —— 这正是「只追加、不回头改前缀」的落点。
@@ -2534,7 +1410,10 @@ export function registerAgentV3IPC(): void {
         emit('agent-v3:notice', { sessionId, message: note, level: 'info' })
       )
       run.controller.signal.throwIfAborted()
+      // hook 补的话紧跟信封、单独成块：它是宿主规则，不是用户的原话
+      const hookBlock = formatHookContexts([...sessionContexts, ...promptHooks.contexts])
       const userText = [
+        hookBlock,
         teamBlock,
         snapshotBlock,
         attachmentBlock,
@@ -2614,7 +1493,7 @@ export function registerAgentV3IPC(): void {
       // （这里曾经还往 V2 的 `agent:error` 发一份，说是「存量界面靠它收尾」——
       // 那条通道连 preload 白名单都没进，渲染层想订阅都会被挡下，发了等于扔进真空。）
       notifyAgentRun({ type: 'error', sessionId, message })
-      return { success: false, error: message }
+      return { success: false, error: message, ...startupRejectionCode(error) }
     } finally {
       stopEditorWatch(sessionId)
       activeAgents.release(sessionId)
@@ -2849,6 +1728,7 @@ export function registerAgentV3IPC(): void {
       },
       requestApproval: createApprovalRequester(sender),
       requestQuestion: createQuestionRequester(sender),
+      ...hookUiContext(sender, sessionId, emit),
       ...(isVoiceTaskSession(sessionId)
         ? { onVoiceReport: (report) => notifyAgentRun({ type: 'report', sessionId, ...report }) }
         : {}),
@@ -2860,7 +1740,7 @@ export function registerAgentV3IPC(): void {
       run.controller.signal.throwIfAborted()
       // 续跑照样是工作室：团队、任务板、队员的记忆都在盘上，接着用
       await prepareTeam(ctx, options, emit)
-      const { agent, selection, allTools, runtime } = await createUnrealAgent(ctx)
+      const { agent, selection, allTools, runtime, wasBlocked } = await createUnrealAgent(ctx)
       run.agent = agent
       run.selection = selection
       run.controller.signal.throwIfAborted()
@@ -2894,6 +1774,7 @@ export function registerAgentV3IPC(): void {
       })
       ctx.autoResumeAttempt = () => autoResume.attempts
       ctx.onModelRetry = (info) => notifyModelRetry(sender, sessionId, info, autoResume.attempts)
+      ctx.onThinkingDowngraded = (info) => notifyThinkingDowngraded(sender, sessionId, info)
       const deliver = autoResume.wrap(bridge)
       agent.subscribe(async (e) => {
         // 同步标记，赶在下面那次落盘的 await 之前：见 `ActiveAgentRun.ending`
@@ -2914,9 +1795,21 @@ export function registerAgentV3IPC(): void {
       })
       // 同 execute：改动台账要看**全量**工具名，不能只看这一轮开局那份 ——
       // 续跑里模型照样可能中途把工程打开、拿到引擎工具再开始改东西
-      const goalLoop = attachGoalLoop(agent, ctx, allTools, options, emit, await goalMaxRounds())
+      const goalLoop = attachGoalLoop(
+        agent,
+        ctx,
+        allTools,
+        options,
+        emit,
+        await goalMaxRounds(),
+        wasBlocked
+      )
       attachTeamGate(agent, ctx, options, allTools, emit)
       attachEditorWatch(agent, ctx, run, emit)
+      // 续跑也要过 Stop hook，`stop_hook_active` 接着上一段用
+      const sessionHooks = createSessionHooks(ctx)
+      run.hooks = sessionHooks
+      attachStopHook(agent, sessionId, sessionHooks)
       if (goalLoop) {
         emit('agent-v3:goal', {
           sessionId,
@@ -2960,7 +1853,7 @@ export function registerAgentV3IPC(): void {
       console.error(`[AgentV3] 会话 ${sessionId} 续跑失败:`, error)
       // 同 execute：一次失败只报一次，走返回值
       notifyAgentRun({ type: 'error', sessionId, message })
-      return { success: false, error: message }
+      return { success: false, error: message, ...startupRejectionCode(error) }
     }
   }
 
@@ -3014,187 +1907,6 @@ export function registerAgentV3IPC(): void {
   ipcMain.handle('agent-v3:list-sessions', async () => listTranscripts())
 
   /**
-   * 技能清单。输入框的 `/` 菜单和「技能」设置页共用这一条。
-   *
-   * 只返回展示字段，不把本机技能目录暴露给渲染层。另外两个字段各有用处：
-   * `source` 决定详情弹窗里保存是原地改还是另存副本，`enabled` 让设置页
-   * 能把关掉的也列出来（不列就没法再打开），而 `/` 菜单据此把关掉的滤掉 ——
-   * 菜单里摆着一条选了也不会加载的技能，比不摆更糟。
-   *
-   * **列的是盘上全部**，不是 agent 实际拿到的那份：过滤在
-   * `discoverEnabledSkills()` 里，两边不能混用（见那个函数的注释）。
-   */
-  ipcMain.handle('agent-v3:list-skills', async () => {
-    const skills = await discoverSkillsOnDisk()
-    const { sharedSkillOrigins } = await import('../services/share/sharedSkills')
-    return {
-      skills: listSkillSummaries(
-        skills,
-        await readDisabledSkills(),
-        await sharedSkillOrigins(skills)
-      )
-    }
-  })
-
-  /** 详情弹窗：读 SKILL.md 全文（含 frontmatter）。名字对不上返回 null */
-  ipcMain.handle('agent-v3:read-skill', async (_event, name: unknown) => {
-    if (typeof name !== 'string') return { document: null }
-    return { document: await readSkillDocument(name) }
-  })
-
-  /**
-   * 详情弹窗：写回正文。
-   *
-   * 内置和插件带的会在用户目录里另存一份覆盖它，不原地改 —— 理由见
-   * `writeSkillDocument`。frontmatter 的校验也在那儿：写坏了会被静默跳过，
-   * 保存完技能就从清单上消失，这种失败必须在保存这一步挡住。
-   */
-  ipcMain.handle(
-    'agent-v3:write-skill',
-    async (_event, args: { name?: unknown; content?: unknown }) => {
-      if (typeof args?.name !== 'string' || typeof args?.content !== 'string') {
-        return { success: false, error: '技能名和正文都必须是文本' }
-      }
-      return writeSkillDocument(args.name, args.content)
-    }
-  )
-
-  /*
-   * 技能页的「经验」分组（见 agent-v3/experience/library.ts）。
-   *
-   * 工程名单取项目库：界面回传的工程路径要拼进写文件的路径，只认库里登记过的。
-   */
-  const experienceProjects = (): LibraryProject[] =>
-    projectLibrary().flatMap((p) =>
-      p.projectPath ? [{ name: p.projectName || p.projectPath, path: p.projectPath }] : []
-    )
-
-  ipcMain.handle('agent-v3:list-experiences', async () => {
-    try {
-      return { success: true, ...(await listExperiences(experienceHome(), experienceProjects())) }
-    } catch (error) {
-      return {
-        success: false,
-        entries: [],
-        error: error instanceof Error ? error.message : String(error)
-      }
-    }
-  })
-
-  ipcMain.handle(
-    'agent-v3:set-experience-pinned',
-    async (_event, args: { ref?: unknown; pinned?: unknown }) => {
-      const ref = parseExperienceRef(args?.ref)
-      if (!ref || typeof args?.pinned !== 'boolean') {
-        return { success: false, error: '参数不对：需要经验的位置和固定状态' }
-      }
-      const found = await setExperiencePinned(
-        experienceHome(),
-        experienceProjects(),
-        ref,
-        args.pinned
-      )
-      return found ? { success: true } : { success: false, error: '该经验不存在' }
-    }
-  )
-
-  ipcMain.handle('agent-v3:delete-experience', async (_event, rawRef: unknown) => {
-    const ref = parseExperienceRef(rawRef)
-    if (!ref) return { success: false, error: '参数不对：需要经验的位置' }
-    const found = await deleteExperience(experienceHome(), experienceProjects(), ref)
-    return found ? { success: true } : { success: false, error: '该经验不存在' }
-  })
-
-  ipcMain.handle('agent-v3:undo-last-curation', async () => {
-    try {
-      const undone = await undoLastCuration(experienceHome(), experienceProjects())
-      return undone ? { success: true, undone } : { success: false, error: '没有可以撤销的整理' }
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) }
-    }
-  })
-
-  /** 关掉 / 打开一个技能。下一轮开始生效（清单在 agent 装配时读一次） */
-  ipcMain.handle(
-    'agent-v3:set-skill-disabled',
-    async (_event, args: { name?: unknown; disabled?: unknown }) => {
-      if (typeof args?.name !== 'string' || typeof args?.disabled !== 'boolean') {
-        return { success: false, error: '参数不对：需要技能名和开关状态' }
-      }
-      try {
-        await setSkillDisabled(args.name, args.disabled)
-        return { success: true }
-      } catch (error) {
-        return { success: false, error: error instanceof Error ? error.message : String(error) }
-      }
-    }
-  )
-
-  /**
-   * 删掉用户自己那几条技能。
-   *
-   * 和清单同处一个文件，是因为它们是同一件事的两半 —— 上一版把「列」放在
-   * agent-v3、「删」放在 personalization，界面上于是也跟着裂成两页。
-   *
-   * 名字进来，拼路径和越界校验都在 `deleteUserSkills` 里做：渲染层给的名字
-   * 不能直接拼进路径，同一层目录下放着凭据文件。内置和插件带的删不掉 ——
-   * 那不是「它学会的」，是随包发的。
-   */
-  ipcMain.handle('agent-v3:delete-skills', async (_event, names: unknown) => {
-    if (!Array.isArray(names) || names.some((n) => typeof n !== 'string')) {
-      return { success: false, deleted: 0, error: '技能名必须是字符串数组' }
-    }
-    try {
-      return { success: true, deleted: await deleteUserSkills(names as string[]) }
-    } catch (error) {
-      return {
-        success: false,
-        deleted: 0,
-        error: error instanceof Error ? error.message : String(error)
-      }
-    }
-  })
-
-  /**
-   * 「本轮改动」按风险筛工具，风险声明来这里取。
-   *
-   * **必须把 MCP 工具也算进来。** 原来只回注册表那一份静态声明，于是
-   * `mcp_*` 开头的工具在表里查不到 —— 渲染层 `summarizeChanges()` 的规则是
-   * 「查不到风险就跳过」，结果 agent 明明用引擎工具集改了东西，
-   * 「本轮改动」里一条都不显示。**改动清单漏报比没有清单更糟**：
-   * 用户会以为那一步什么也没干。
-   *
-   * 每次现算而不是缓存：MCP 连接是会变的（用户加 server、开引擎工具集）。
-   */
-  ipcMain.handle('agent-v3:tool-risks', async () => {
-    const table = listToolRisks()
-    try {
-      for (const tool of (await ensureConnected()).getTools()) {
-        table[tool.name] = tool.unrealBox.risk
-      }
-    } catch (error) {
-      // 拿不到 MCP 工具时退回静态表：少几行总比整个清单不显示强
-      console.warn('[AgentV3] 合并 MCP 工具风险失败:', (error as Error).message)
-    }
-    return table
-  })
-
-  /**
-   * 「设置 → 工具」那一页的清单。
-   *
-   * **只有盒子自带的工具，不含第三方 MCP。** 那些归「MCP」设置页管（接哪台
-   * 服务器、开不开放写操作）—— 同一批工具两个页面各有一个开关，用户关了一个
-   * 发现还在，只会以为开关坏了。
-   *
-   * 传 `event.sender` 是为了把需要通知渲染层的那几个工具也造出来
-   * （见 `Registration.needsSender`）：设置页比后端窄，用户就会在清单里找不到
-   * 一个正在跑的工具。
-   */
-  ipcMain.handle('agent-v3:list-tools', async (event) => ({
-    tools: listToolCatalog({ sender: event.sender })
-  }))
-
-  /**
    * 当前绑定的模型能调哪几档思考。
    *
    * 输入框那个下拉必须按模型现问 —— 档位是各家模型自己声明的，写死一份
@@ -3219,45 +1931,6 @@ export function registerAgentV3IPC(): void {
       return null
     }
   })
-
-  /**
-   * 在编辑器里打开「本轮改动」里的某个资产。
-   *
-   * 清单只能告诉用户「M_GlowBreath 是新建的」，说不清它长什么样 ——
-   * 那一步交给编辑器本身，一键打开，眼见为实。见 openAsset.ts 的文件头。
-   */
-  ipcMain.handle('agent-v3:open-asset', async (_event, args: { contentPath: string }) =>
-    openAssetInEditor(args.contentPath)
-  )
-
-  /**
-   * 审查这一轮改过的资产 —— 「它说做完了，到底做成了没有」。
-   *
-   * 问的是引擎的当前状态，不是模型的记忆：资产在不在、改动落盘没有、蓝图编译
-   * 过不过、引用有没有指向不存在的东西。见 `core/reviewChanges.ts` 的文件头。
-   */
-  ipcMain.handle(
-    'agent-v3:review-changes',
-    async (_event, args: { targets: AgentReviewTarget[] }) => reviewChanges(args?.targets ?? [])
-  )
-
-  /**
-   * 资产快照 —— **原型**，只给真机验证脚本用（tests/manual/verify-asset-snapshot.mjs）。
-   *
-   * 这条链（保存 → 拷贝 → 还原 → 重载）在真机上能不能站住还没有定论，
-   * 界面不要接它；结论出来之前它随时可能改形状或被整个换掉。
-   */
-  ipcMain.handle(
-    'agent-v3:snapshot:capture',
-    async (
-      _event,
-      args: { projectDir: string; sessionId: string; contentPath: string; maxBytes?: number }
-    ) => snapshotAsset(args)
-  )
-
-  ipcMain.handle('agent-v3:snapshot:restore', async (_event, args: { entry: AssetSnapshotEntry }) =>
-    restoreAssetSnapshot(args.entry)
-  )
 
   ipcMain.handle('agent-v3:load-session', async (_event, args: { sessionId: string }) => ({
     messages: await loadTranscript(args.sessionId)
@@ -3481,14 +2154,18 @@ export function registerAgentV3IPC(): void {
       const previous = await loadTranscript(sessionId)
       run.controller.signal.throwIfAborted()
       if (previous.length === 0) return { success: false, reason: 'empty' }
+      // 按这条对话绑的模型压，不按全局主模型：摘要的钱该花在用户给这条对话选的模型上
+      const boundModel = (await loadExecutionOptions(sessionId))?.model
+      const { pin } = await resolveSessionModel(sessionId, undefined, boundModel)
       const { models, summaryModel, selection } = await resolveAgentModel({
         role: 'agent',
-        agentType: 'agent-v3'
+        agentType: 'agent-v3',
+        ...(pin ? { pin } : {})
       })
       run.controller.signal.throwIfAborted()
       const outcome = await compactMessages(
         previous,
-        { models, summaryModel },
+        { models, summaryModel, contextWindow: selection.model.contextWindow },
         { signal: run.controller.signal }
       )
       run.controller.signal.throwIfAborted()
@@ -3610,6 +2287,22 @@ export function registerAgentV3IPC(): void {
 
       const block = scope ? editorSnapshotBlock(args.editorSnapshot, scope, args.sessionId) : ''
 
+      /*
+       * 插话也是用户发的消息，同样过 `UserPromptSubmit`。拦下时不进内核，
+       * 原因交回去：界面按「插话失败」把原话放回输入框或留在队列里
+       */
+      let steerHookBlock = ''
+      if (entry.hooks) {
+        const checked = await entry.hooks.userPromptSubmit({
+          prompt: args.message,
+          signal: entry.controller.signal
+        })
+        if (checked.blocked !== undefined) {
+          return { success: false, error: checked.blocked }
+        }
+        steerHookBlock = formatHookContexts(checked.contexts)
+      }
+
       // 排号：下面的准备（落盘、上传）各自并行，进内核那一步按到达顺序来
       const previous = entry.steerChain ?? Promise.resolve()
       let releaseTurn: () => void = () => {}
@@ -3661,7 +2354,7 @@ export function registerAgentV3IPC(): void {
           media.note,
           args.contextText ?? ''
         ])
-        const text = [block, attachmentBlock, contextBlock, args.message]
+        const text = [steerHookBlock, block, attachmentBlock, contextBlock, args.message]
           .filter(Boolean)
           .join('\n\n')
 
@@ -3682,6 +2375,7 @@ export function registerAgentV3IPC(): void {
          * 留底用的是 `args.message`（用户的原话），不是拼了闪存块和附件块的 `content`。
          * 内核回执投出来的也是剥掉这两块的原话，两边要对得上才销得了号。
          */
+        void recordSkillMentions(args.message, scope?.connectedProject?.projectPath)
         const steerId = queueSteer(entry.pendingSteers, entry.agent, args.message, {
           role: 'user',
           content,
@@ -3756,11 +2450,7 @@ export function registerAgentV3IPC(): void {
    * 而他刚敲的那段话已经没了。
    */
   ipcMain.handle('agent-v3:stop', async (_event, args: { sessionId: string }) => {
-    const entry = activeAgents.get(args.sessionId)
-    if (!entry) return { success: true, drained: true }
-    entry.ending = true
-    entry.controller.abort()
-    entry.agent?.abort()
+    if (!requestStop(args.sessionId)) return { success: true, drained: true }
     return {
       success: true,
       drained: await activeAgents.drain(args.sessionId, STOP_DRAIN_TIMEOUT_MS)
@@ -3773,242 +2463,8 @@ export function registerAgentV3IPC(): void {
     return { success: true }
   })
 
-  // ── MCP 管理 ──────────────────────────────────────────────────────────
-  ipcMain.handle('agent-v3:mcp:get-settings', async () => ({
-    settings: await readMcpSettings(),
-    path: mcpSettingsPath(),
-    statuses: currentStatuses()
-  }))
-
-  ipcMain.handle('agent-v3:mcp:save-settings', async (_event, args: { settings: McpSettings }) => {
-    try {
-      await writeMcpSettings(args.settings)
-      // 立刻重连，用户在设置界面就能看到每个 server 通没通，
-      // 而不是等下一次对话才发现配错了
-      const statuses = await reconnectMcp()
-      return { success: true, statuses }
-    } catch (error) {
-      return { success: false, error: (error as Error).message }
-    }
-  })
-
-  /**
-   * 删一条 server，当场落盘。
-   *
-   * 不走 `save-settings`：那个是「把表单整张写下去」，会把用户在别的行里
-   * 还没保存的编辑一起提交。删一条就只删一条，别的原样留在盘上。
-   */
-  ipcMain.handle('agent-v3:mcp:remove-server', async (_event, args: { id: string }) => {
-    try {
-      const { removeMcpServer } = await import('../agent-v3/capabilities/mcp/store')
-      await removeMcpServer(args.id)
-      // 删完立刻重连：那条 server 的工具要当场从会话里消失，
-      // 而不是留一个已经不存在的「已连接」胶囊挂在界面上
-      return { success: true, settings: await readMcpSettings(), statuses: await reconnectMcp() }
-    } catch (error) {
-      return { success: false, error: (error as Error).message }
-    }
-  })
-
-  /**
-   * 存一条 server，当场落盘并重连。
-   *
-   * 同 `remove-server`，不走 `save-settings`：那个是「把表单整张写下去」，
-   * 会把用户在别的行里还没保存的编辑一起提交。
-   *
-   * `renamedFrom` 是改过名的那一条在盘上的旧名字。不删的话盘上会多出一条
-   * 旧的，下次打开面板它又冒出来。
-   */
-  ipcMain.handle(
-    'agent-v3:mcp:save-server',
-    async (_event, args: { id: string; config: McpServerConfig; renamedFrom?: string }) => {
-      try {
-        const { removeMcpServer, upsertMcpServer } = await import(
-          '../agent-v3/capabilities/mcp/store'
-        )
-        // 先删旧名字再写新的：反过来的话，id 没变时会把刚写的又删掉
-        if (args.renamedFrom && args.renamedFrom !== args.id) {
-          await removeMcpServer(args.renamedFrom)
-        }
-        await upsertMcpServer(args.id, args.config)
-        return { success: true, settings: await readMcpSettings(), statuses: await reconnectMcp() }
-      } catch (error) {
-        return { success: false, error: (error as Error).message }
-      }
-    }
-  )
-
-  ipcMain.handle('agent-v3:mcp:reconnect', async () => {
-    try {
-      return { success: true, statuses: await reconnectMcp() }
-    } catch (error) {
-      return { success: false, error: (error as Error).message }
-    }
-  })
-
-  // ── 一键开启 UE 5.8 官方 MCP ──────────────────────────────────────────
-  // 手工流程要在两个设置面板里点四步，大部分用户走不完。见 epicSetup.ts
-  ipcMain.handle('agent-v3:mcp:epic-status', async () => {
-    try {
-      const { inspectAllProjects } = await import('../agent-v3/capabilities/mcp/epicSetupRuntime')
-      return { success: true, projects: await inspectAllProjects() }
-    } catch (error) {
-      return { success: false, error: (error as Error).message, projects: [] }
-    }
-  })
-
-  ipcMain.handle('agent-v3:mcp:epic-setup', async (_event, args: { connectionId: string }) => {
-    try {
-      const { setupProject } = await import('../agent-v3/capabilities/mcp/epicSetupRuntime')
-      const result = await setupProject(args.connectionId)
-      // 真起来了就立刻重连，用户在设置页当场看到「已连接」，
-      // 而不是被告知「去点一下重新连接」
-      const statuses = result.running ? await reconnectMcp() : currentStatuses()
-      return { ...result, statuses }
-    } catch (error) {
-      return { success: false, error: (error as Error).message, statuses: currentStatuses() }
-    }
-  })
-
-  // ── 一键接入官方 Blender Lab MCP ──────────────────────────────────────
-  // 手工流程有四道关（装 git/Python、跑安装脚本、手填命令行、手填三行环境
-  // 变量），走完的用户几乎没有。后三道盒子代劳，见 blenderSetup.ts
-  //
-  // 探之前先从注册表刷新 PATH：用户照着提示装好 Git / Python 回来，
-  // 不用重启盒子就能被认出来（见 services/systemPath.ts）
-  ipcMain.handle('agent-v3:mcp:blender-status', async () => {
-    try {
-      const { inspectBlenderSetup } = await import(
-        '../agent-v3/capabilities/mcp/blenderSetupRuntime'
-      )
-      const { refreshProcessPath } = await import('../services/systemPath')
-      await refreshProcessPath()
-      return { success: true, status: await inspectBlenderSetup() }
-    } catch (error) {
-      return { success: false, error: (error as Error).message }
-    }
-  })
-
-  ipcMain.handle(
-    'agent-v3:mcp:blender-setup',
-    async (_event, args: { blenderPath?: string } = {}) => {
-      try {
-        const { runBlenderSetup } = await import('../agent-v3/capabilities/mcp/blenderSetupRuntime')
-        const { refreshProcessPath } = await import('../services/systemPath')
-        await refreshProcessPath()
-        const result = await runBlenderSetup(args)
-        // 装完立刻重连，用户在设置页当场看到「已连接」和工具数，
-        // 而不是被告知「去点一下重新连接」
-        const statuses = result.success ? await reconnectMcp() : currentStatuses()
-        return { ...result, statuses }
-      } catch (error) {
-        return {
-          success: false,
-          message: '安装过程本身出错了。',
-          error: (error as Error).message,
-          statuses: currentStatuses()
-        }
-      }
-    }
-  )
-
-  // 缺 Git / Python 时用 winget 替用户装。失败的原话交还界面，由用户决定要不要交给 AI
-  ipcMain.handle(
-    'agent-v3:mcp:blender-install-prereqs',
-    async (_event, args: { ids?: Array<'git' | 'python'> } = {}) => {
-      try {
-        const { installBlenderPrerequisites } = await import(
-          '../agent-v3/capabilities/mcp/blenderSetupRuntime'
-        )
-        const ids = (args.ids ?? []).filter((id) => id === 'git' || id === 'python')
-        const result = await installBlenderPrerequisites(ids)
-        // 装 Git 就带来了 bash。成没成都重探一次：Python 失败时 Git 可能已经装上，
-        // 不重探的话 Agent 的 shell 工具要等重启盒子才出现
-        if (ids.includes('git')) {
-          const { forgetShellProbe } = await import('../agent-v3/tools/builtin/localShell')
-          forgetShellProbe()
-        }
-        return result
-      } catch (error) {
-        return {
-          success: false,
-          message: '安装过程本身出错了。',
-          error: (error as Error).message
-        }
-      }
-    }
-  )
-
-  // ── 对外暴露 UE 能力（MCP Server）──────────────────────────────────────
-  // 按持久化配置运行。开启后 Claude Code / Cursor 等外部客户端能直接操作虚幻引擎。
-  ipcMain.handle('agent-v3:mcp-server:start', async (_event, args: McpServerHostOptions = {}) => {
-    try {
-      // 每条外部会话按盒子助手的装配路现造工具，再按用户保存的权限档位收窄
-      const status = await startMcpServer(mcpSessionSource, args)
-      return { success: true, status: await withHostSettings(status) }
-    } catch (error) {
-      return { success: false, error: (error as Error).message }
-    }
-  })
-
-  ipcMain.handle('agent-v3:mcp-server:stop', async () => ({
-    success: true,
-    status: await withHostSettings(await disableMcpServer())
-  }))
-
-  ipcMain.handle('agent-v3:mcp-server:status', async () => withHostSettings(mcpServerStatus()))
-
-  /**
-   * 保存端口 / 暴露范围。运行中有变化时自动重启服务，让新权限立即生效。
-   *
-   * 界面上改完就调这里。原来这两项只有 start 会写盘，用户改完不点开启
-   * 就切走，下次回来全变回默认值。
-   */
-  ipcMain.handle(
-    'agent-v3:mcp-server:save-config',
-    async (_event, args: { port?: number; includeMutating?: boolean } = {}) => {
-      const wasRunning = mcpServerStatus().running
-      const status = await applyMcpServerConfig(args, () => mcpSessionSource)
-      const success = !wasRunning || status.running
-      return {
-        success,
-        ...(!success ? { error: status.error ?? 'MCP 服务重启失败' } : {}),
-        status: await withHostSettings(status)
-      }
-    }
-  )
-
-  /**
-   * 换一把新令牌。
-   *
-   * 旧的客户端配置随即失效 —— 这正是它的用途（令牌抄给别人了、
-   * 提交进 git 了）。服务在跑就顺手用新令牌重启，否则用户还得手动停再开。
-   */
-  ipcMain.handle('agent-v3:mcp-server:rotate-token', async () => {
-    const wasRunning = mcpServerStatus().running
-    const settings = await rotateHostToken()
-    if (!wasRunning) return { success: true, status: await withHostSettings(mcpServerStatus()) }
-
-    const status = await startMcpServer(mcpSessionSource, {
-      port: settings.port,
-      includeMutating: settings.includeMutating
-    })
-    return { success: true, status: await withHostSettings(status) }
-  })
-
-  /** P0 构建验证诊断通道。V3 稳定后移除。 */
-  ipcMain.handle('agent-v3:smoke', async () => {
-    // 内核自检与工具诊断分开采集（smoke 不能碰工具树，见 smoke.ts 文件头），
-    // 在这里合并成界面要的一份报告。
-    const kernel = await runAgentV3Smoke()
-    const tools = await collectToolDiagnostics()
-    const report = {
-      ...kernel,
-      ...tools,
-      ok: kernel.ok && tools.ok,
-      errors: tools.error ? [...kernel.errors, `tool registry: ${tools.error}`] : kernel.errors
-    }
-    console.log('[AgentV3] 自检:', JSON.stringify(report))
-    return report
-  })
+  registerAgentV3TeamIPC()
+  registerAgentV3SkillsIPC()
+  registerAgentV3ToolsIPC()
+  registerAgentV3McpIPC()
 }

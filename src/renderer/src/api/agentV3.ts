@@ -17,6 +17,7 @@ import type {
 import type { AgentQuestion, AgentQuestionAction } from '@core/shared/agentQuestion'
 import type { EditorSnapshotCaptureResult } from '@core/shared/editorSnapshot'
 import type { SharedSkillOrigin } from '@core/shared/share'
+import type { PmResponse } from '@core/shared/pmContract'
 import { unwrapResult } from '@renderer/common/utils'
 import { toSessionProjectPayload } from '@renderer/views/Assistant/composables/sessionProjectBinding'
 
@@ -295,6 +296,11 @@ export const agentV3API = {
     window.api.agentV3.replyQuestion({ toolCallId, action, ...(answers ? { answers } : {}) })
   },
 
+  /** 用户开始答提问卡片了：主进程撤掉自动作答倒计时 */
+  holdQuestion(toolCallId: string): void {
+    window.api.agentV3.holdQuestion({ toolCallId })
+  },
+
   /**
    * 刷新页面后问主进程：这几条内核 session 里，哪些还在跑？
    *
@@ -483,10 +489,18 @@ export const agentV3API = {
     return result?.team ?? null
   },
 
-  /** 外部团队（Claude Code 当大脑），最近的在前。读不到给空列表 */
+  /** 外部驱动的对话，最近的在前。读取失败抛出，由列表保留上一次快照。 */
   async externalTeams(): Promise<ExternalTeamSummary[]> {
     const result = await window.api.agentV3.externalTeams()
-    return result?.teams ?? []
+    return unwrapResult({ ...result, data: result?.teams ?? [] })
+  },
+
+  onTeamBoardChanged(callback: (sessionId: string) => void): () => void {
+    const handler = window.api.on('agent-v3:team-board', (...args: unknown[]) => {
+      const payload = args[0] as { sessionId?: string } | undefined
+      if (payload?.sessionId) callback(payload.sessionId)
+    })
+    return () => window.api.off('agent-v3:team-board', handler)
   },
 
   /**
@@ -497,6 +511,24 @@ export const agentV3API = {
    */
   teamTaskReopen(sessionId: string, taskId: string): Promise<{ success: boolean; error?: string }> {
     return window.api.agentV3.teamTaskReopen({ sessionId, taskId })
+  },
+
+  /** 项目经理模式的卡片按钮。同上，失败就地说，不抛 */
+  pmRespond(
+    sessionId: string,
+    response: PmResponse
+  ): Promise<{ success: boolean; error?: string }> {
+    return window.api.agentV3.pmRespond({ sessionId, response })
+  },
+
+  /** 确认单上「改位置」：选新工程放在哪个文件夹下。取消给 null */
+  async pmPickProjectParent(title: string): Promise<string | null> {
+    const result = await window.api.dialog.showOpenDialog({
+      title,
+      properties: ['openDirectory', 'createDirectory']
+    })
+    const dir = result?.filePaths?.[0]
+    return result?.canceled || !dir ? null : dir
   },
 
   teamJobReopen(sessionId: string, jobId: string): Promise<{ success: boolean; error?: string }> {
@@ -510,6 +542,15 @@ export const agentV3API = {
     model: { providerId: string; modelId: string }
   ): Promise<{ success: boolean; error?: string; checkup?: ModelCheckup }> {
     return window.api.agentV3.teamMemberModel({ sessionId, name, ...model })
+  },
+
+  /** 任务板上给队员定思考档位，null = 跟团队。同上，失败在面板上就地说 */
+  teamMemberThinking(
+    sessionId: string,
+    name: string,
+    level: AgentV3ThinkingLevel | null
+  ): Promise<{ success: boolean; error?: string }> {
+    return window.api.agentV3.teamMemberThinking({ sessionId, name, level })
   },
 
   /** 任务板上辞退队员。同上，不走 `unwrapResult()`：失败按 errorKey 在面板上就地说 */

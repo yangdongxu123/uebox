@@ -6,6 +6,7 @@
         <h2 class="section-title">{{ t('page.home.project.title') }}</h2>
         <AppButton
           :title="t('page.home.project.createFromTemplate')"
+          :aria-label="t('page.home.project.createFromTemplate')"
           @click="handleClickCreateProject"
         >
           <template #icon><PhStorefront /></template>
@@ -14,6 +15,7 @@
         <AppButton
           id="project-import-entry"
           :title="t('page.home.project.importExisting')"
+          :aria-label="t('page.home.project.importExisting')"
           @click="openImportModal()"
         >
           <template #icon><PhPlus /></template>
@@ -22,6 +24,7 @@
         <AppButton
           :loading="isRefreshingProjects"
           :title="t('page.home.project.refresh')"
+          :aria-label="t('page.home.project.refresh')"
           @click="handleRefreshProjects"
         >
           <template #icon><PhArrowClockwise /></template>
@@ -30,6 +33,17 @@
 
       <div class="section-actions">
         <a-space>
+          <AppButton
+            :title="sortTitle"
+            :aria-label="sortTitle"
+            data-test="project-sort-toggle"
+            @click="toggleSortMode"
+          >
+            <template #icon>
+              <PhClockCounterClockwise v-if="sortMode === 'recent'" />
+              <PhSortAscending v-else />
+            </template>
+          </AppButton>
           <!-- 版本筛选只列库里真有的版本：给一个点进去空空如也的「UE 5.2」没有意义 -->
           <a-select
             v-model:value="engineFilter"
@@ -95,15 +109,12 @@
         tag="div"
         class="mixed-grid"
         @contextmenu.prevent.self="handleBlankAreaContextMenu"
-        @dragover.prevent="handleGridDragOver"
-        @drop.prevent="handleGridDrop"
       >
         <AppCard
           v-for="item in visibleProjects"
           :key="item.projectKey || item.id"
           class="project-card mixed-card draggable"
           :class="{ opening: openingProjects.has(item.projectKey) }"
-          :hoverable="true"
           draggable="true"
           @dragstart="(e) => handleDragStartProject(e, item)"
           @dragend="handleDragEndProject"
@@ -123,10 +134,9 @@
               <span
                 v-if="isProjectConnected(item.originPath || item.projectPath)"
                 class="connected-badge"
-                title="已连接"
               >
                 <span class="pulse-dot"></span>
-                <span class="label">LINK</span>
+                <span class="label">{{ t('page.home.project.connected') }}</span>
               </span>
               <img :src="getProjectImage(item)" alt="thumb" />
               <div class="project-meta">
@@ -140,6 +150,18 @@
               <span class="project-version" :title="item.EngineAssociation || ''">{{
                 engineLabel(item.EngineAssociation)
               }}</span>
+              <!-- 悬停或键盘聚焦时出现；双击卡片照样能打开 -->
+              <div class="open-area">
+                <button
+                  type="button"
+                  class="open-trigger"
+                  :aria-label="`${t('page.home.project.openAction')} ${item.projectName || t('page.home.project.unnamedProject')}`"
+                  @click.stop="handleOpenProject(item)"
+                  @dblclick.stop
+                >
+                  {{ t('page.home.project.openAction') }}
+                </button>
+              </div>
               <!-- 加载遮罩层 -->
               <div v-if="openingProjects.has(item.projectKey)" class="project-opening-overlay">
                 <div class="opening-content">
@@ -161,12 +183,33 @@
         :title="t('page.home.project.noSearchResults', { keyword: keyword.trim() })"
         :description="t('page.home.project.noSearchResultsDesc')"
       />
+      <!-- 分组和版本叠在一起筛空了：两个条件都要说出来，否则用户以为是版本的问题 -->
+      <AppEmpty
+        v-else-if="engineFilter && activeFilterKey !== FILTER_ALL"
+        :title="
+          t('page.home.project.noVersionResultsInGroup', {
+            group: activeFilterLabel,
+            version: engineFilterLabel
+          })
+        "
+      >
+        <template #action>
+          <AppButton @click="clearProjectFilters">
+            {{ t('page.home.project.clearFilters') }}
+          </AppButton>
+        </template>
+      </AppEmpty>
       <!-- 版本筛没了：原因是这个版本，不是没工程 -->
       <AppEmpty
         v-else-if="engineFilter"
         :title="t('page.home.project.noVersionResults', { version: engineFilterLabel })"
-        :description="t('page.home.project.noVersionResultsDesc')"
-      />
+      >
+        <template #action>
+          <AppButton @click="clearProjectFilters">
+            {{ t('page.home.project.clearFilters') }}
+          </AppButton>
+        </template>
+      </AppEmpty>
       <!-- 筛到了一个空分组：这不是「没有工程」，别拿导入引导来答非所问 -->
       <AppEmpty
         v-else-if="activeFilterKey !== FILTER_ALL"
@@ -178,12 +221,24 @@
         v-else-if="loadFailed"
         :title="t('page.home.project.loadFailedTitle')"
         :description="t('page.home.project.loadFailedDesc')"
-      />
+      >
+        <template #action>
+          <AppButton :loading="isRefreshingProjects" @click="handleRefreshProjects">
+            {{ t('page.home.project.retry') }}
+          </AppButton>
+        </template>
+      </AppEmpty>
       <AppEmpty
         v-else
         :title="t('page.home.project.empty')"
         :description="t('page.home.project.emptyDesc')"
-      />
+      >
+        <template #action>
+          <AppButton variant="primary" @click="openImportModal()">
+            {{ t('page.home.project.import') }}
+          </AppButton>
+        </template>
+      </AppEmpty>
     </template>
   </section>
 
@@ -254,6 +309,8 @@ import { notifyPluginInstallFailure } from '@renderer/hooks/usePluginInstallNoti
 import { confirmDialog } from '@renderer/utils/dialog'
 import {
   PhArrowClockwise,
+  PhChatCircleText,
+  PhClockCounterClockwise,
   PhCode,
   PhFolderMinus,
   PhFolderOpen,
@@ -264,6 +321,7 @@ import {
   PhPlugs,
   PhPlus,
   PhSelectionSlash,
+  PhSortAscending,
   PhPushPin,
   PhStorefront,
   PhTrash
@@ -283,8 +341,11 @@ import CollectionNameModal from './CollectionNameModal.vue'
 import DragOverlay from '@renderer/components/DragOverlay.vue'
 import { h, ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
+import { projectChatRoute } from '@renderer/common/chatRoute'
 
 const { t } = useI18n()
+const router = useRouter()
 
 // 已通过 WebSocket 连接的工程列表
 /**
@@ -491,7 +552,7 @@ const refreshProjectSectionData = (): Promise<void> => {
     try {
       do {
         refreshQueued = false
-        await Promise.all([loadAllProjects(), loadCollections()])
+        await Promise.all([loadAllProjects(), loadCollections(), loadLastOpenedAt()])
       } while (refreshQueued)
     } finally {
       refreshInFlight = null
@@ -660,36 +721,87 @@ const baseProjects = computed(() => {
   return list.filter((p) => members.has(p.projectKey))
 })
 
-// 排序后的项目列表（用于拖拽排序）
-const sortedProjectKeys = ref<string[]>([])
+// ========================
+// 排序
+// ========================
 
-// 实际显示的项目列表（支持置顶+排序）
-const visibleProjects = computed(() => {
-  // 如果还没有初始化排序，使用原始顺序
-  if (sortedProjectKeys.value.length === 0) {
-    return baseProjects.value
+type SortMode = 'recent' | 'name'
+
+const SORT_STORAGE_KEY = 'home.projectSort'
+
+const readSavedSortMode = (): SortMode => {
+  try {
+    return localStorage.getItem(SORT_STORAGE_KEY) === 'name' ? 'name' : 'recent'
+  } catch {
+    return 'recent'
   }
+}
 
-  // 根据sortedProjectKeys排序
-  const projectMap = new Map(baseProjects.value.map((p) => [p.projectKey, p]))
-  const sorted: ProjectRecord[] = []
+const sortMode = ref<SortMode>(readSavedSortMode())
 
-  sortedProjectKeys.value.forEach((key) => {
-    const proj = projectMap.get(key)
-    if (proj) {
-      sorted.push(proj)
-      projectMap.delete(key)
+const sortTitle = computed(() =>
+  sortMode.value === 'recent'
+    ? t('page.home.project.sortByRecent')
+    : t('page.home.project.sortByName')
+)
+
+const toggleSortMode = (): void => {
+  sortMode.value = sortMode.value === 'recent' ? 'name' : 'recent'
+  try {
+    localStorage.setItem(SORT_STORAGE_KEY, sortMode.value)
+  } catch {
+    // 存不下就只管这一次
+  }
+}
+
+/** .uproject 路径统一成小写正斜杠再比：ini 里和库里的写法不一定一样 */
+const normalizeUprojectPath = (p: string | null | undefined): string =>
+  (p || '').trim().replace(/\\/g, '/').replace(/\/+/g, '/').toLowerCase()
+
+/**
+ * 上次打开时间读 UE 自己记的那份（各版本 EditorSettings.ini 的最近项目），
+ * 跟托盘「最近项目」同源：从盒子开的、从 UE 启动器开的都算。
+ * 名单里没有的工程排在最后，再按名字排。
+ */
+const lastOpenedAt = ref<Map<string, number>>(new Map())
+
+const loadLastOpenedAt = async (): Promise<void> => {
+  try {
+    const result = await window.api.epic.getRecentProjects()
+    const map = new Map<string, number>()
+    for (const entry of result?.projects ?? []) {
+      const key = normalizeUprojectPath(entry.projectPath)
+      const time = new Date(entry.lastOpenTime).getTime()
+      if (!key || Number.isNaN(time)) continue
+      // 同一个工程可能被几个引擎版本各记了一条，取最新的
+      if (time > (map.get(key) ?? -Infinity)) map.set(key, time)
     }
+    lastOpenedAt.value = map
+  } catch (err) {
+    console.error('[ProjectSection] 读取最近打开时间失败:', err)
+  }
+}
+
+const compareByName = (a: ProjectRecord, b: ProjectRecord): number =>
+  (a.projectName || '').localeCompare(b.projectName || '', undefined, {
+    numeric: true,
+    sensitivity: 'base'
   })
 
-  // 添加新项目（不在sortedProjectKeys中的）
-  projectMap.forEach((proj) => sorted.push(proj))
+const compareProjects = (a: ProjectRecord, b: ProjectRecord): number => {
+  if (sortMode.value === 'recent') {
+    const timeA = lastOpenedAt.value.get(normalizeUprojectPath(a.originPath)) ?? -Infinity
+    const timeB = lastOpenedAt.value.get(normalizeUprojectPath(b.originPath)) ?? -Infinity
+    if (timeA !== timeB) return timeB > timeA ? 1 : -1
+  }
+  return compareByName(a, b)
+}
 
-  // 分离置顶和非置顶项目
+// 实际显示的项目列表：置顶在前，各自按当前排序方式排；有搜索词时按相关度
+const visibleProjects = computed(() => {
+  const sorted = [...baseProjects.value].sort(compareProjects)
   const pinnedProjects = sorted.filter((p) => p.isPinned === 1)
   const normalProjects = sorted.filter((p) => p.isPinned !== 1)
-
-  // 置顶项目在前，非置顶项目在后
   return rankProjectSearch([...pinnedProjects, ...normalProjects], keyword.value)
 })
 
@@ -768,6 +880,15 @@ watch([activeFilterKey, engineFilter], ([collection, version]) => {
     // 存不下就算了，筛选状态丢了远不如把页面崩掉严重
   }
 })
+
+const activeFilterLabel = computed(
+  () => filterChips.value.find((chip) => chip.key === activeFilterKey.value)?.label ?? ''
+)
+
+const clearProjectFilters = (): void => {
+  activeFilterKey.value = FILTER_ALL
+  engineFilter.value = ''
+}
 
 const handleClickFilter = (chip: FilterChip): void => {
   // 再点一下已选中的分组＝回到全部，省得专门去够「全部」那颗
@@ -998,46 +1119,6 @@ const handleCollectionNameSuccess = async (payload: {
   }
 }
 
-// 监听baseProjects变化，更新sortedProjectKeys
-watch(
-  baseProjects,
-  (newProjects) => {
-    const currentKeys = new Set(sortedProjectKeys.value)
-    const newKeys = newProjects.map((p) => p.projectKey)
-    const newKeySet = new Set(newKeys)
-
-    // 检查是否有新增或删除的项目
-    const hasChanges =
-      newKeys.length !== sortedProjectKeys.value.length ||
-      newKeys.some((k) => !currentKeys.has(k)) ||
-      sortedProjectKeys.value.some((k) => !newKeySet.has(k))
-
-    // 只在首次初始化或项目列表有增删时更新
-    if (sortedProjectKeys.value.length === 0 || hasChanges) {
-      // 分离置顶和非置顶项目
-      const pinnedProjects = newProjects.filter((p) => p.isPinned === 1)
-      const normalProjects = newProjects.filter((p) => p.isPinned !== 1)
-
-      // 分别按sort_order排序
-      const sortByOrder = (a: ProjectRecord, b: ProjectRecord) => {
-        const orderA = a.sort_order ?? 0
-        const orderB = b.sort_order ?? 0
-        return orderA - orderB
-      }
-
-      pinnedProjects.sort(sortByOrder)
-      normalProjects.sort(sortByOrder)
-
-      // 合并：置顶在前
-      sortedProjectKeys.value = [
-        ...pinnedProjects.map((p) => p.projectKey),
-        ...normalProjects.map((p) => p.projectKey)
-      ]
-    }
-  },
-  { immediate: true }
-)
-
 // 拖拽交互：项目拖到分组按钮上
 const draggingProjectKey = ref<string | null>(null)
 
@@ -1079,148 +1160,6 @@ const handleDragEndProject = (): void => {
   dragOverlayText.value = ''
   draggingProjectKey.value = null
   dragOverFilterKey.value = null
-  insertPosition.value = null
-}
-
-// ========================
-// 拖拽排序功能
-// ========================
-
-// 拖拽排序状态
-const insertPosition = ref<number | null>(null) // 插入位置索引
-
-/**
- * 处理grid的dragover事件，检测插入位置
- * 修复：使用最近距离算法替代简单的线性扫描，解决多行Grid排序错乱问题
- */
-const handleGridDragOver = (e: DragEvent): void => {
-  if (!draggingProjectKey.value) return
-
-  // 网格里松手是排序，同样得把 dropEffect 写成 move，否则光标一路都是禁用图标
-  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
-
-  // 获取mixed-grid中只包含project-card的元素
-  const target = e.target as HTMLElement
-  const grid = target.closest('.mixed-grid') as HTMLElement
-  if (!grid) return
-
-  const projectCards = Array.from(grid.querySelectorAll('.project-card'))
-
-  if (projectCards.length === 0) {
-    insertPosition.value = null
-    return
-  }
-
-  // 寻找距离鼠标最近的卡片
-  let closestIndex = -1
-  let minDistance = Infinity
-
-  for (let i = 0; i < projectCards.length; i++) {
-    const card = projectCards[i] as HTMLElement
-    const rect = card.getBoundingClientRect()
-
-    // 计算卡片中心点
-    const cx = rect.left + rect.width / 2
-    const cy = rect.top + rect.height / 2
-
-    // 计算鼠标到卡片中心的距离（平方）
-    const dist = Math.pow(e.clientX - cx, 2) + Math.pow(e.clientY - cy, 2)
-
-    if (dist < minDistance) {
-      minDistance = dist
-      closestIndex = i
-    }
-  }
-
-  // 根据相对于最近卡片的位置确定插入点
-  if (closestIndex !== -1) {
-    const closestCard = projectCards[closestIndex] as HTMLElement
-    const rect = closestCard.getBoundingClientRect()
-    const cx = rect.left + rect.width / 2
-
-    // 如果鼠标在卡片中心左侧，插入到该卡片前；否则插入到该卡片后
-    if (e.clientX < cx) {
-      insertPosition.value = closestIndex
-    } else {
-      insertPosition.value = closestIndex + 1
-    }
-  } else {
-    insertPosition.value = projectCards.length
-  }
-}
-
-/**
- * 处理grid的drop事件，执行排序
- */
-const handleGridDrop = async (): Promise<void> => {
-  if (insertPosition.value === null || !draggingProjectKey.value) {
-    insertPosition.value = null
-    return
-  }
-
-  const dragKey = draggingProjectKey.value
-  const newIndex = insertPosition.value
-
-  // 找到draggingProject在当前数组中的索引
-  const currentIndex = sortedProjectKeys.value.indexOf(dragKey)
-
-  if (currentIndex === -1) {
-    insertPosition.value = null
-    return
-  }
-
-  // 重新排列数组
-  const newKeys = [...sortedProjectKeys.value]
-  // 移除原位置
-  newKeys.splice(currentIndex, 1)
-  // 插入新位置
-  const adjustedIndex = newIndex > currentIndex ? newIndex - 1 : newIndex
-  newKeys.splice(adjustedIndex, 0, dragKey)
-
-  // 更新排序
-  sortedProjectKeys.value = newKeys
-
-  // 持久化到数据库：分别处理置顶和非置顶项目
-  try {
-    // 获取所有项目，区分置顶和非置顶
-    const allProjects = baseProjects.value
-    const projectMap = new Map(allProjects.map((p) => [p.projectKey, p]))
-
-    const pinnedKeys: string[] = []
-    const normalKeys: string[] = []
-
-    newKeys.forEach((key) => {
-      const project = projectMap.get(key)
-      if (project) {
-        if (project.isPinned === 1) {
-          pinnedKeys.push(key)
-        } else {
-          normalKeys.push(key)
-        }
-      }
-    })
-
-    // 分别更新置顶和非置顶项目的sort_order
-    const updates: Array<{ key: string; sort_order: number }> = []
-
-    pinnedKeys.forEach((key, index) => {
-      updates.push({ key, sort_order: index })
-    })
-
-    normalKeys.forEach((key, index) => {
-      updates.push({ key, sort_order: index })
-    })
-
-    // 批量更新
-    for (const { key, sort_order } of updates) {
-      await window.api.database.project.update(key, { sort_order } as any)
-    }
-  } catch (error) {
-    console.error('保存排序失败:', error)
-  }
-
-  // 清除状态
-  insertPosition.value = null
 }
 
 // 右键菜单逻辑
@@ -1280,6 +1219,7 @@ const buildMenuItems = (
       label: t('page.home.project.menu.openLocation'),
       icon: PhFolderOpen
     },
+    { key: 'new-chat', label: t('page.home.project.menu.newChat'), icon: PhChatCircleText },
     { type: 'divider' },
     // === 第二区：项目管理与整理 ===
     {
@@ -1624,6 +1564,12 @@ const handleMenuClick = async (key: string) => {
     await handleUalinkRemove(activeProject.value)
   } else if (key === 'ualink-install') {
     await handleUalinkInstall(activeProject.value)
+  } else if (key === 'new-chat') {
+    // 还没在虚幻编辑器里打开过的项目，侧边栏和「归入项目」里都还没有它；
+    // 从卡片直接开，这条对话一开始就属于它
+    const { projectName, projectPath } = activeProject.value
+    if (!projectName) return
+    await router.push(projectChatRoute(projectName, projectPath || undefined))
   } else if (key === 'open-location') {
     const target = activeProject.value.originPath || activeProject.value.projectPath
     if (!target) {
@@ -2008,6 +1954,53 @@ const doOpenProject = async (projectKey: string, target: string) => {
       }
       :deep(.app-card__body) {
         padding: 0;
+      }
+
+      /* 与引擎卡片的「启动」同一外观 */
+      .open-area {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 2;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity var(--motion-fast) var(--easing-standard);
+      }
+
+      &:hover .open-area,
+      &:focus-within .open-area {
+        opacity: 1;
+      }
+
+      &:hover .open-trigger {
+        pointer-events: auto;
+      }
+
+      .open-trigger {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 5px 24px;
+        border-radius: 999px;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--color-text-primary);
+        background: var(--color-bg-surface-hover);
+        border: 1px solid var(--color-border);
+        cursor: pointer;
+      }
+
+      .open-trigger:hover {
+        filter: brightness(1.08);
+        border-color: var(--color-border-strong);
+      }
+
+      .open-trigger:focus-visible {
+        outline: 2px solid var(--color-border-focus);
+        outline-offset: 2px;
       }
 
       // 打开动效遮罩层

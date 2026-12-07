@@ -95,6 +95,18 @@ interface AppSettings {
    */
   agentToolSearchUserSet: boolean
   /**
+   * 工具搜索的固定清单模式（默认开，没有设置页开关）。
+   *
+   * 开着时请求顶层的工具清单整场对话不变，其余工具经 `call_tool` 调用，换取 prompt
+   * cache 不因加载工具整段失效。只在工具搜索打开时生效。见 `toolSearch.ts` 的 `fixed`。
+   *
+   * 2026-11-21 改为默认开。UE 真机 A/B（同一个收集小游戏任务，Opus 5.5，各一跑，
+   * `.claude/relay-bench/ue_ab.mjs`）：验收项相同，按缓存价折算的成本低 13%，
+   * 中途那次整段重写从 12.3 万 token 降到 2 万；请求顶层只剩十来个工具，
+   * 「系统提示加工具定义」不再撞上游的固定部分上限。
+   */
+  agentToolListFixed: boolean
+  /**
    * 自动断点续传：中转不稳时每 60 秒自动续跑，连续失败满 30 分钟才报错。
    * 默认打开，每次开跑时读取。见 `agent-v3/core/autoResume.ts`。
    */
@@ -121,7 +133,7 @@ interface AppSettings {
    * 工具搜索模式下，偏离内置常驻清单的那些工具。`true` = 强行常驻，`false` = 改成搜索加载。
    *
    * 同样只存**差量**：内置常驻清单会随实验结论调整（见 `toolSearch.ts` 的
-   * `RESIDENT_TOOL_NAMES`），存全量的话，用户点过一次开关就永远停在那一版清单上。
+   * `DEFAULT_RESIDENT_NAMES`），存全量的话，用户点过一次开关就永远停在那一版清单上。
    */
   agentResidentTools: Record<string, boolean>
   /** 一轮跑完要不要弹系统通知。见 `TurnCompleteNotification` */
@@ -166,6 +178,16 @@ interface AppSettings {
    * 想让 agent 看一眼时再打开。
    */
   agentBrowserAllowLocalNetwork: boolean
+  /**
+   * 允不允许 agent 操作电脑上的其他程序（`capabilities/computerUse`）。
+   * 关掉后对话里不给这些工具。默认开：每个程序第一次动之前照样有审批。
+   */
+  agentComputerUseEnabled: boolean
+  /**
+   * 设置「模型」页用哪一套界面。`simple`：只填地址和密钥，其余自动；`advanced`：原来那套逐项可改的。
+   * 默认精简：绝大多数用户只用盒子订阅或中转站，用不着逐项配置
+   */
+  modelConfigMode: 'simple' | 'advanced'
 }
 
 /**
@@ -191,6 +213,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   agentFileAccessScope: 'full',
   agentToolSearchEnabled: true,
   agentToolSearchUserSet: false,
+  agentToolListFixed: true,
   // 默认开：它只在「这次失败重来可能就好」时才动手，关着的代价是任务半路停下等人点
   agentPersistentAutoResume: true,
   agentGoalMaxRounds: DEFAULT_GOAL_MAX_ROUNDS,
@@ -211,7 +234,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   autoRecoverEditorCrash: true,
   assetCrossVaultSearch: false,
   assetReadonlyLock: false,
-  agentBrowserAllowLocalNetwork: false
+  agentBrowserAllowLocalNetwork: false,
+  agentComputerUseEnabled: true,
+  modelConfigMode: 'simple'
 }
 
 /** 只保留字符串项；不是数组就当空名单 */
@@ -278,6 +303,8 @@ class AppSettingsManager {
                 ? savedSettings.agentToolSearchEnabled === true
                 : DEFAULT_SETTINGS.agentToolSearchEnabled,
           agentToolSearchUserSet: savedSettings.agentToolSearchUserSet === true,
+          // 不读磁盘上的值：这个字段从没有过开关，老文件里的 `false` 只是当年的默认值被整份存了下来
+          agentToolListFixed: DEFAULT_SETTINGS.agentToolListFixed,
           // 只有用户明确关掉才算关：旧配置里没有这个字段的，跟着默认走
           agentPersistentAutoResume: mergedSettings.agentPersistentAutoResume !== false,
           // 手改坏的配置（字符串、负数、9999）夹回范围，不让它变成零轮或者跑一整夜
@@ -296,7 +323,10 @@ class AppSettingsManager {
           assetCrossVaultSearch: mergedSettings.assetCrossVaultSearch === true,
           // 这两个都是放宽或改动用户文件的开关，只有明确写着 true 才算开
           assetReadonlyLock: mergedSettings.assetReadonlyLock === true,
-          agentBrowserAllowLocalNetwork: mergedSettings.agentBrowserAllowLocalNetwork === true
+          agentBrowserAllowLocalNetwork: mergedSettings.agentBrowserAllowLocalNetwork === true,
+          // 只有明确关掉才算关：旧配置里没有这个字段的，跟着默认走
+          agentComputerUseEnabled: mergedSettings.agentComputerUseEnabled !== false,
+          modelConfigMode: mergedSettings.modelConfigMode === 'advanced' ? 'advanced' : 'simple'
         }
       }
     } catch (error) {
@@ -362,6 +392,22 @@ class AppSettingsManager {
   /** Agent 浏览器能不能访问本机和局域网地址。只认 true（见字段注释） */
   getAgentBrowserAllowLocalNetwork(): boolean {
     return this.settings.agentBrowserAllowLocalNetwork === true
+  }
+
+  /** 同上：先落盘再更新内存 */
+  setAgentComputerUseEnabled(enabled: boolean): void {
+    const next = { ...this.settings, agentComputerUseEnabled: enabled }
+    writeFileSync(this.configPath, JSON.stringify(next, null, 2))
+    this.settings = next
+  }
+
+  /** 允不允许操作电脑。只认 false 才算关（见字段注释） */
+  getAgentComputerUseEnabled(): boolean {
+    return this.settings.agentComputerUseEnabled !== false
+  }
+
+  setModelConfigMode(mode: 'simple' | 'advanced'): void {
+    this.saveSettings({ modelConfigMode: mode })
   }
 
   /** 同上：先落盘再更新内存 */

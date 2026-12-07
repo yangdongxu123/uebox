@@ -49,6 +49,7 @@ const {
   resetImageRejectionsForTest,
   withTopLevelErrorMessage
 } = await import('./streamFn')
+const { loadModelLearned, resetModelLearnedForTest } = await import('../../ai/modelLearned')
 const {
   DEFAULT_REQUEST_MAX_BYTES,
   budgetFor,
@@ -95,6 +96,40 @@ beforeEach(() => {
  * 界面上那个下拉列哪几档，取决于这里 —— 档位是模型自己声明的，
  * 我们只负责如实转达。写死一份清单会列出模型根本没有的档位。
  */
+describe('压缩摘要用哪个模型', () => {
+  const settingsWith = (roles: Record<string, unknown>): unknown => ({ ...SETTINGS, roles })
+
+  it('对话钉了模型、没单独选轻量任务模型：用钉的那个，不用全局主模型', async () => {
+    MODELS_BY_ID.m2 = { ...PI_MODEL, id: 'm2' }
+    readSettings.mockResolvedValue(settingsWith({ chat: { providerId: 'p', modelId: 'm1' } }))
+
+    const runtime = await resolveAgentModel({
+      role: 'agent',
+      pin: { providerId: 'p', modelId: 'm2' }
+    })
+
+    expect(runtime.summaryModel.id).toBe('m2')
+  })
+
+  it('单独选了轻量任务模型就用它', async () => {
+    MODELS_BY_ID.m2 = { ...PI_MODEL, id: 'm2' }
+    MODELS_BY_ID.m3 = { ...PI_MODEL, id: 'm3' }
+    readSettings.mockResolvedValue(
+      settingsWith({
+        chat: { providerId: 'p', modelId: 'm1' },
+        summary: { providerId: 'p', modelId: 'm3' }
+      })
+    )
+
+    const runtime = await resolveAgentModel({
+      role: 'agent',
+      pin: { providerId: 'p', modelId: 'm2' }
+    })
+
+    expect(runtime.summaryModel.id).toBe('m3')
+  })
+})
+
 describe('listThinkingLevels', () => {
   it('如实报出内核给的档位，不自己加工', async () => {
     const options = await listThinkingLevels({ role: 'agent' })
@@ -663,5 +698,150 @@ describe('withTopLevelErrorMessage', () => {
     expect(await pass('oops', 400)).toBe('oops')
     const success = JSON.stringify({ message: 'hi' })
     expect(await pass(success, 200)).toBe(success)
+  })
+})
+
+/**
+ * 用户选的思考档位发不出去（400）：换着发几次看哪种通，通了记下来，下次直接照着发。
+ * 断在哪一节用户看到的都是「选了思考就每轮报错」，所以钉住顺序、记账和只说一次。
+ */
+describe('思考档位请求被拒', () => {
+  const CLAUDE = {
+    id: 'claude',
+    name: 'Claude',
+    provider: 'p',
+    api: 'anthropic-messages',
+    baseUrl: 'https://relay.example',
+    reasoning: true,
+    compat: { forceAdaptiveThinking: true }
+  }
+  const CLAUDE_SETTINGS = {
+    ...SETTINGS,
+    providers: [
+      {
+        ...SETTINGS.providers[0],
+        protocol: 'anthropic-messages' as const,
+        baseUrl: 'https://relay.example',
+        models: [{ id: 'claude' }]
+      }
+    ],
+    roles: { agent: { providerId: 'p', modelId: 'claude' } }
+  }
+  const assistant = (stopReason: string, errorMessage?: string): Record<string, unknown> => ({
+    role: 'assistant',
+    content: [],
+    stopReason,
+    ...(errorMessage ? { errorMessage } : {})
+  })
+  function streamEnding(event: Record<string, unknown>): unknown {
+    const stream = createAssistantMessageEventStream()
+    stream.push(event as never)
+    stream.end()
+    return stream
+  }
+  const rejected = (message = '400: {"error":{"message":"invalid request"}}'): unknown =>
+    streamEnding({ type: 'error', reason: 'error', error: assistant('error', message) })
+  const accepted = (): unknown =>
+    streamEnding({ type: 'done', reason: 'stop', message: assistant('stop') })
+  /** 第 n 次发出去的请求：思考档位、是不是自适应格式 */
+  const sent = (call: number): [unknown, unknown] => [
+    (streamSimple.mock.calls[call][2] as { reasoning?: string }).reasoning,
+    (streamSimple.mock.calls[call][0] as typeof CLAUDE).compat.forceAdaptiveThinking
+  ]
+  const downgraded = vi.fn()
+  const run = async (level: 'high' | 'xhigh' | 'max' | 'auto' = 'max'): Promise<unknown> => {
+    const runtime = await resolveAgentModel({ role: 'agent' }, level, false, {
+      onThinkingDowngraded: downgraded
+    })
+    const stream = await runtime.streamFn(CLAUDE as never, EMPTY_CONTEXT, undefined as never)
+    const result = await stream.result()
+    // 记账挂在重发那条流的 result 上，让它先跑完
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    return result
+  }
+
+  beforeEach(async () => {
+    MODELS_BY_ID.claude = CLAUDE
+    readSettings.mockResolvedValue(CLAUDE_SETTINGS)
+    getSupportedThinkingLevels.mockReturnValue(['off', 'low', 'medium', 'high', 'xhigh', 'max'])
+    downgraded.mockReset()
+    resetModelLearnedForTest(await loadModelLearned(null))
+  })
+
+  it('先换思考格式：通了档位不变，不提示', async () => {
+    streamSimple.mockReturnValueOnce(rejected()).mockReturnValueOnce(accepted())
+
+    await expect(run('max')).resolves.toMatchObject({ stopReason: 'stop' })
+
+    expect(sent(0)).toEqual(['max', true])
+    expect(sent(1)).toEqual(['max', false])
+    expect(downgraded).not.toHaveBeenCalled()
+
+    // 记住了：下一次直接按试通的格式发，不再先撞一次
+    streamSimple.mockReset().mockReturnValueOnce(accepted())
+    await run('max')
+    expect(streamSimple).toHaveBeenCalledTimes(1)
+    expect(sent(0)).toEqual(['max', false])
+  })
+
+  it('换格式也不通：一档一档往下降，通了提示一次并记住', async () => {
+    streamSimple
+      .mockReturnValueOnce(rejected())
+      .mockReturnValueOnce(rejected())
+      .mockReturnValueOnce(accepted())
+
+    await expect(run('max')).resolves.toMatchObject({ stopReason: 'stop' })
+
+    expect([sent(0), sent(1), sent(2)]).toEqual([
+      ['max', true],
+      ['max', false],
+      ['xhigh', true]
+    ])
+    expect(downgraded).toHaveBeenCalledTimes(1)
+    expect(downgraded).toHaveBeenCalledWith({ model: 'Claude', from: 'max', to: 'xhigh' })
+
+    // 下一次用户还是选 max：直接发 xhigh，并且照样说一声
+    streamSimple.mockReset().mockReturnValueOnce(accepted())
+    downgraded.mockReset()
+    await run('max')
+    expect(streamSimple).toHaveBeenCalledTimes(1)
+    expect(sent(0)).toEqual(['xhigh', true])
+    expect(downgraded).toHaveBeenCalledWith({ model: 'Claude', from: 'max', to: 'xhigh' })
+  })
+
+  it('整条试完都不通：原样报错，什么都不记，这次运行里不再试', async () => {
+    // 每次要一条新的流：同一条流读过一次就空了
+    streamSimple.mockImplementation(() => rejected())
+    const runtime = await resolveAgentModel({ role: 'agent' }, 'high', false, {
+      onThinkingDowngraded: downgraded
+    })
+
+    const first = await runtime.streamFn(CLAUDE as never, EMPTY_CONTEXT, undefined as never)
+    await expect(first.result()).resolves.toMatchObject({ stopReason: 'error' })
+    // high → 换格式、medium、low、off
+    expect(streamSimple).toHaveBeenCalledTimes(5)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    streamSimple.mockClear()
+    const second = await runtime.streamFn(CLAUDE as never, EMPTY_CONTEXT, undefined as never)
+    await expect(second.result()).resolves.toMatchObject({ stopReason: 'error' })
+    expect(streamSimple).toHaveBeenCalledTimes(1)
+    expect(downgraded).not.toHaveBeenCalled()
+  })
+
+  it('不是 400、上下文超长、没指定档位：不试', async () => {
+    streamSimple.mockReturnValue(rejected('401: {"error":{"message":"bad key"}}'))
+    await expect(run('max')).resolves.toMatchObject({ stopReason: 'error' })
+    expect(streamSimple).toHaveBeenCalledTimes(1)
+
+    streamSimple
+      .mockReset()
+      .mockReturnValue(rejected('400: prompt is too long: 213462 tokens > 200000 maximum'))
+    await run('max')
+    expect(streamSimple).toHaveBeenCalledTimes(1)
+
+    streamSimple.mockReset().mockReturnValue(rejected())
+    await run('auto')
+    expect(streamSimple).toHaveBeenCalledTimes(1)
   })
 })

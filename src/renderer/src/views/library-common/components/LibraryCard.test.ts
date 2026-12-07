@@ -104,4 +104,60 @@ describe('LibraryCard', () => {
     await wrapper.trigger('click')
     expect(wrapper.emitted('click')).toHaveLength(1)
   })
+
+  it('右键卡片打开「⋯」那份菜单；没有菜单时不拦右键', async () => {
+    const withMenu = mount(LibraryCard, {
+      props: { name: 'BP_Door' },
+      slots: { menu: '<div class="menu-item">编辑</div>' },
+      attachTo: document.body
+    })
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    withMenu.element.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(withMenu.find('.menu-trigger').element)
+    withMenu.unmount()
+
+    const bare = mountCard()
+    const plain = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    bare.element.dispatchEvent(plain)
+    expect(plain.defaultPrevented).toBe(false)
+  })
+
+  it('「⋯」菜单打开后按 Esc 收起并交出焦点，再次按下又能打开', async () => {
+    const wrapper = mount(LibraryCard, {
+      props: { name: 'BP_Door' },
+      slots: { menu: '<div class="menu-item">编辑</div>' },
+      attachTo: document.body
+    })
+    const menu = wrapper.find('.card-menu')
+    const trigger = wrapper.find<HTMLButtonElement>('.menu-trigger')
+    trigger.element.focus()
+    expect(document.activeElement).toBe(trigger.element)
+
+    await trigger.trigger('keydown', { key: 'Escape' })
+
+    expect(menu.classes()).toContain('is-dismissed')
+    expect(document.activeElement).not.toBe(trigger.element)
+
+    await trigger.trigger('pointerdown')
+    expect(menu.classes()).not.toContain('is-dismissed')
+    wrapper.unmount()
+  })
+
+  it('鼠标悬停打开的菜单按 Esc 也会收起，移开后恢复', async () => {
+    const wrapper = mount(LibraryCard, {
+      props: { name: 'BP_Door' },
+      slots: { menu: '<div class="menu-item">编辑</div>' },
+      attachTo: document.body
+    })
+    const menu = wrapper.find('.card-menu')
+    await menu.trigger('mouseenter')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(menu.classes()).toContain('is-dismissed')
+
+    await menu.trigger('mouseleave')
+    expect(menu.classes()).not.toContain('is-dismissed')
+    wrapper.unmount()
+  })
 })

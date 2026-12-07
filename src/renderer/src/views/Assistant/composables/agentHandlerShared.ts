@@ -22,6 +22,8 @@ export interface ToolResultEvent {
   result: any
   /** 工具是否执行失败；「本轮改动」靠它区分「改了」和「想改但失败了」 */
   isError?: boolean
+  /** 失败的 `task` 交回的子任务改动清单 */
+  changes?: unknown[]
   sessionId?: string
 }
 
@@ -134,6 +136,9 @@ export interface AgentModeHandlersDeps {
  * 各写各的字面量迟早会有一边改了另一边没改，而那种 bug 表现为"点了没反应"。
  */
 export const AGENT_RESUME_ACTION = 'agent-resume'
+
+/** 余额不足、密钥无效的报错气泡上「打开模型设置」的动作名。气泡就地跳转，不冒到页面 */
+export const OPEN_MODEL_SETTINGS_ACTION = 'open-model-settings'
 
 export function resolveTargetChatSid(
   agentStreamStore: any,

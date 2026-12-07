@@ -1018,7 +1018,8 @@ const STUDIO_TOOL_TINTS: Partial<Record<StudioOutput['type'], string>> = {
   knowledgeGraph: 'rgba(115, 87, 63, 0.12)',
   interview: 'rgba(77, 94, 115, 0.12)',
   webpage: 'rgba(52, 152, 219, 0.12)',
-  brainstorm: 'rgba(167, 255, 255, 0.09)'
+  // 走主题变量：原来的淡青色 rgba 只在深色底上看得见，浅色主题下几乎是白的
+  brainstorm: 'color-mix(in srgb, var(--color-filetype-doc) 14%, transparent)'
 }
 
 /**
@@ -1716,13 +1717,8 @@ function handleEditTaskPrompt(type: string, label: string, e: Event): void {
           </div>
         </div>
         <!-- 产出列表 -->
-        <!-- 空状态 -->
-        <div v-if="outputs.length === 0 && isOutputsReady" class="empty-state">
-          <div class="info-title">{{ t('notebook.studio.emptyTitle') }}</div>
-          <div class="info-desc">{{ t('notebook.studio.emptyDesc') }}</div>
-        </div>
         <!-- 加载中占位 -->
-        <div v-else-if="!isOutputsReady" class="output-list">
+        <div v-if="!isOutputsReady" class="output-list">
           <div v-for="i in 3" :key="i" class="output-item loading-placeholder">
             <div class="output-icon" style="background: rgba(255, 255, 255, 0.1)"></div>
             <div class="output-info">
@@ -1749,7 +1745,7 @@ function handleEditTaskPrompt(type: string, label: string, e: Event): void {
           </div>
         </div>
         <!-- 产出列表 -->
-        <div v-else class="output-workbench" @click.stop>
+        <div v-else-if="outputs.length > 0" class="output-workbench" @click.stop>
           <div class="output-toolbar">
             <div id="output-filter-panel" class="output-filter-panel">
               <label class="output-filter-field output-type-filter">
@@ -1880,11 +1876,7 @@ function handleEditTaskPrompt(type: string, label: string, e: Event): void {
                         }}</span>
                       </template>
                       <template v-else>
-                        <span
-                          class="output-type-label"
-                          :style="{ color: getOutputTypeColor(output.type).color }"
-                          >{{ getOutputTypeLabel(output.type) }}</span
-                        >
+                        <span class="output-type-label">{{ getOutputTypeLabel(output.type) }}</span>
                         <span class="footer-sep">·</span>
                         <span class="output-time">{{ formatTime(output.createdAt) }}</span>
                       </template>
@@ -2693,6 +2685,8 @@ function handleEditTaskPrompt(type: string, label: string, e: Event): void {
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
+  // 彩色只留给图标：这些 400 色阶的字在浅色主题上看不清
+  color: var(--color-text-muted);
 }
 
 .footer-sep {

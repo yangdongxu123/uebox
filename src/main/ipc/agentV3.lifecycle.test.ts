@@ -80,6 +80,7 @@ vi.mock('../agent-v3/core/openAsset', () => ({}))
 vi.mock('../agent-v3/core/reviewChanges', () => ({}))
 vi.mock('../agent-v3/capabilities/plugins/registry', () => ({}))
 vi.mock('../agent-v3/core/createAgent', () => ({
+  createSessionHooks: () => undefined,
   createUnrealAgent: mock.create,
   runSubAgent: mock.audit
 }))
@@ -129,7 +130,7 @@ vi.mock('./realtimeVoice', () => ({ isVoiceTaskSession: () => false }))
 vi.mock('../services', () => ({
   serviceManager: { getWebSocketService: () => ({ getConnectionCount: () => 0 }) }
 }))
-vi.mock('../agent-v3/capabilities/skills', () => ({}))
+vi.mock('../agent-v3/capabilities/skills', () => ({ recordSkillMentions: vi.fn() }))
 
 import {
   __resetSessionBindingsForTest,
@@ -627,6 +628,16 @@ describe('Agent V3 真实 IPC 生命周期', () => {
 
     expect(result).toMatchObject({ success: false, code: 'SESSION_BUSY' })
     expect(String(result.error)).toContain('正在执行中')
+  })
+
+  it('没配模型：execute 带 MODEL_NOT_CONFIGURED 码，原文照旧留着', async () => {
+    const { ModelNotConfiguredError } = await import('../ai/resolveModel')
+    mock.create.mockRejectedValueOnce(new ModelNotConfiguredError('尚无可用的 AI 模型。', 'agent'))
+
+    const result = await invoke('execute', { sessionId: 'no-model', prompt: 'hi' })
+
+    expect(result).toMatchObject({ success: false, code: 'MODEL_NOT_CONFIGURED' })
+    expect(String(result.error)).toContain('尚无可用的 AI 模型')
   })
 
   /**

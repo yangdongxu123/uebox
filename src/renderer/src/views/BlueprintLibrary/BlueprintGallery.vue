@@ -23,6 +23,7 @@ import {
 } from '@renderer/views/BlueprintLibrary/types/blueprint'
 import { ensureFFmpeg } from '@renderer/utils/ffmpegGuard'
 import { buildBlueprintEditorRoute } from '@renderer/views/BlueprintLibrary/utils/blueprintTabRoute'
+import { closeLibraryEditorTabs } from '@renderer/views/library-common/utils/closeEditorTabs'
 import LibraryFormModal from '@renderer/views/library-common/components/LibraryFormModal.vue'
 import { LibraryBrowser } from '@renderer/views/library-common/browser'
 import type { BrowserItem, BrowserScope } from '@renderer/views/library-common/browser'
@@ -135,7 +136,8 @@ function handleMoveToFolder(items: BrowserItem[], folderKey: string): void {
 }
 
 function handleOpen(id: string): void {
-  router.push(buildBlueprintEditorRoute(id))
+  const openTabKeys = useTabsStore().historyTabs.map((tab) => tab.key)
+  router.push(buildBlueprintEditorRoute(id, { router, openTabKeys }))
 }
 
 function handleCreate(): void {
@@ -208,8 +210,10 @@ function handleDelete(bp: Blueprint): void {
     danger: true,
     cancelText: t('blueprintGallery.delete.cancelText'),
     centered: true,
-    onOk: () => {
+    onOk: async () => {
       store.deleteBlueprint(bp.id)
+      // 删掉的蓝图不该还留着一个打开的编辑器标签页
+      await closeLibraryEditorTabs({ router, routeName: 'BlueprintEditor', id: bp.id })
       message.success(t('blueprintGallery.delete.successMessage'))
     }
   })
@@ -581,6 +585,9 @@ const vFocus = {
 
       <!-- 删除 / 改名 / 换封面是蓝图自己的事，浏览器只把条目递出来 -->
       <template #card-menu="{ item }">
+        <div class="menu-item" @click.stop="handleOpen(item.id)">
+          {{ $t('blueprintGallery.menu.open') }}
+        </div>
         <div class="menu-item" @click.stop="handleChangeCover(item.source as Blueprint)">
           {{ $t('blueprintGallery.menu.changeCover') }}
         </div>
@@ -617,7 +624,6 @@ const vFocus = {
       size="wide"
       icon="plus"
       :title="$t('blueprintGallery.create.modalTitle')"
-      :advanced-hint="$t('blueprintGallery.create.advancedHint')"
       :advanced-label="$t('blueprintGallery.create.advancedToggle')"
       :cancel-text="$t('blueprintGallery.create.cancel')"
       :confirm-text="$t('blueprintGallery.create.confirm')"

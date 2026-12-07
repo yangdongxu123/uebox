@@ -746,10 +746,20 @@ describe('listToolCatalog', () => {
   })
 
   // 默认常驻清单是这一页每个开关的起手状态，读错了用户看到的就是一页假开关
-  it('默认常驻状态跟着内置清单走', () => {
-    const byName = new Map(listToolCatalog().map((entry) => [entry.name, entry.defaultResident]))
-    expect(byName.get('ue_save')).toBe(true)
-    expect(byName.get('ue_spawn_actor')).toBe(false)
+  it('列出的工具里只有七个基本功工具默认常驻，且锁在打开位置', () => {
+    const basics = [
+      'edit_local_file',
+      'find_local_files',
+      'grep_local_files',
+      'list_local_dir',
+      'read_local_file',
+      'run_shell_command',
+      'write_local_file'
+    ]
+    const catalog = listToolCatalog()
+    const names = (entries: typeof catalog): string[] => entries.map((entry) => entry.name)
+    expect(names(catalog.filter((entry) => entry.defaultResident))).toEqual(basics)
+    expect(names(catalog.filter((entry) => entry.alwaysOn))).toEqual(basics)
   })
 })
 

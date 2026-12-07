@@ -13,6 +13,7 @@ import {
   type ProviderKind
 } from './aiProvider'
 import { mergeTurnUsage, toTurnUsage, type AgentTurnUsage, type PiUsageLike } from './agentUsage'
+import type { PmContract } from './pmContract'
 
 /**
  * 老名册的模型档位。`strong` 跟着制作人，`fast` 走用户绑的对话模型。
@@ -24,6 +25,23 @@ export type MemberTier = 'strong' | 'fast'
 export interface TeamModel {
   providerId: string
   modelId: string
+}
+
+/** 队员能钉的思考档位，顺序即强度。同输入框那一档；`auto` = 不指定，模型按自己的默认来 */
+export const MEMBER_THINKING_LEVELS = [
+  'auto',
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max'
+] as const
+export type MemberThinkingLevel = (typeof MEMBER_THINKING_LEVELS)[number]
+
+export function isMemberThinkingLevel(value: unknown): value is MemberThinkingLevel {
+  return MEMBER_THINKING_LEVELS.includes(value as MemberThinkingLevel)
 }
 
 export interface TeamMember {
@@ -41,6 +59,11 @@ export interface TeamMember {
   modelReason?: string
   /** 模型是谁定的。用户亲手改过的，制作人除非用户开口不该再动 */
   modelBy?: 'producer' | 'user'
+  /**
+   * 它的思考档位。没有 = 跟团队那一档（盒子内团队是制作人对话输入框里选的，混合团队是开团时定的）。
+   * 换了模型而新模型没有这一档，就清掉、回到跟团队
+   */
+  thinkingLevel?: MemberThinkingLevel
   /**
    * 岗位的粗类型（策划、搭建、审核……），制作人招人时标。履历按它分开看：
    * 难的活干砸了不等于这个模型差，同一类活放在一起比才有意义
@@ -155,6 +178,8 @@ export interface TeamModelCandidate extends TeamModel {
   contextWindow?: number
   /** 官方标价，美元 / 百万 token。只有直连官方端点、模型目录里查得到时才有 */
   price?: { input: number; output: number }
+  /** 用户在模型设置里标了「优先给队员用」 */
+  preferred?: true
 }
 
 /**
@@ -234,6 +259,8 @@ export function teamModelLabel(
  * 和输入框模型下拉框同一个来源、同一个顺序（设置页里的顺序），用户在两处看到的是同一份名单。
  * 不能调工具的去掉，是因为队员干的每件活都靠工具；能力位没填的照留 —— 用户手填的模型
  * 多半没填这一位，按「不知道」处理，不按「不能」处理。
+ *
+ * 用户标了「不给队员用」的去掉，标了「优先」的挪到最前（各自保持设置页里的顺序）。
  */
 export function teamModelCandidates(
   providers: readonly {
@@ -242,7 +269,13 @@ export function teamModelCandidates(
     kind: ProviderKind
     models: readonly Pick<
       ModelConfig,
-      'id' | 'displayName' | 'supportsTools' | 'supportsVision' | 'contextWindow' | 'allowedRoles'
+      | 'id'
+      | 'displayName'
+      | 'supportsTools'
+      | 'supportsVision'
+      | 'contextWindow'
+      | 'allowedRoles'
+      | 'teamPreference'
     >[]
   }[]
 ): TeamModelCandidate[] {
@@ -252,6 +285,7 @@ export function teamModelCandidates(
     const providerName = provider.displayName?.trim() || provider.id
     for (const model of provider.models) {
       if (model.supportsTools === false || !modelAllowsRole(model, 'agent')) continue
+      if (model.teamPreference === 'avoid') continue
       if (list.some((c) => c.providerId === provider.id && c.modelId === model.id)) continue
       // 模型 id 常带斜杠（`anthropic/claude-…`），拼出来可能和别的来源撞上；撞了加序号，不丢模型
       const base = `${provider.id}/${model.id}`
@@ -263,11 +297,12 @@ export function teamModelCandidates(
         name: model.displayName?.trim() || model.id,
         providerName,
         vision: model.supportsVision === true,
-        ...(model.contextWindow ? { contextWindow: model.contextWindow } : {})
+        ...(model.contextWindow ? { contextWindow: model.contextWindow } : {}),
+        ...(model.teamPreference === 'prefer' ? { preferred: true as const } : {})
       })
     }
   }
-  return list
+  return [...list.filter((c) => c.preferred), ...list.filter((c) => !c.preferred)]
 }
 
 export const TASK_STATUSES = ['todo', 'doing', 'done', 'blocked'] as const
@@ -402,6 +437,11 @@ export type TeamVerdict = 'pass' | 'fail' | 'blocked'
 /** 界面上任务板面板要的一整份 */
 export interface TeamStateView {
   objective: string
+  /**
+   * 项目经理模式（`/pm`）的确认单和阶段成果（`shared/pmContract.ts`）。
+   * 只有项目经理模式有；有它就按甲方的视角画「待你确认」和卡片
+   */
+  pm?: PmContract
   /** 开团之后用户最近说的那句话。`/team` 那一轮、外部团队没有 */
   latestRequest?: string
   /** 最近一次验收的结论。null = 还没交过 */

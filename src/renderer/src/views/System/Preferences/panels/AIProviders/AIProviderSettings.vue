@@ -18,7 +18,7 @@ import AppTooltip from '@renderer/components/AppTooltip.vue'
  * 单个模型的能力位和档位阶梯绝大多数人一辈子不碰。全平铺在一页上，
  * 那些天天要用的就被埋在一屏控件里了。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { message } from '@renderer/utils/messageManager'
 import { isPlanProvider } from '@core/shared/creatorPlan'
@@ -30,8 +30,10 @@ import {
   MODEL_ROLES,
   modelLabelWithBadge,
   type CatalogEntry,
-  type ModelRole
+  type ModelRole,
+  type ProviderLinkPreview
 } from '@core/shared/aiProvider'
+import AppModal from '@renderer/components/AppModal.vue'
 import CreatorPlanCard from './CreatorPlanCard.vue'
 import ProviderCatalogModal from './ProviderCatalogModal.vue'
 import ModelManagerModal from './ModelManagerModal.vue'
@@ -41,6 +43,7 @@ import {
   useAiProviders,
   type ModelOption
 } from './useAiProviders'
+import { describeProbeFailure } from './probeCopy'
 
 const { t } = useI18n()
 const state = useAiProviders()
@@ -141,9 +144,55 @@ const ROLES_WITHOUT_FALLBACK = new Set<ModelRole>([
   'music'
 ])
 
-onMounted(() => {
-  void state.load()
+/**
+ * 中转站网页「聊天 → UEBox」带来的 Key。主进程按协议把模型分好组（Claude 走 Anthropic，
+ * 其余走 OpenAI 兼容），这里列出来让用户确认，点了「添加」才写进配置。
+ */
+const linkPreview = ref<ProviderLinkPreview | null>(null)
+const linkApplying = ref(false)
+
+const PROTOCOL_LABEL: Partial<Record<string, string>> = {
+  'anthropic-messages': 'Anthropic',
+  'openai-completions': 'OpenAI'
+}
+
+async function openProviderLink(): Promise<void> {
+  const result = await window.api.aiProvider.linkPreview()
+  if (!result) return
+  if (!result.ok) {
+    message.error(describeProbeFailure(result.error))
+    await window.api.aiProvider.linkDismiss()
+    return
+  }
+  linkPreview.value = result.data
+}
+
+async function applyProviderLink(): Promise<void> {
+  linkApplying.value = true
+  const result = await window.api.aiProvider.linkApply()
+  linkApplying.value = false
+  linkPreview.value = null
+  if (!result.ok) {
+    message.error(result.error)
+    return
+  }
+  await state.load()
+  message.success(t('aiProvider.link.added'))
+  if (result.data[0]) openProvider(result.data[0])
+}
+
+function cancelProviderLink(): void {
+  linkPreview.value = null
+  void window.api.aiProvider.linkDismiss()
+}
+
+let unsubscribeLink: (() => void) | null = null
+onMounted(async () => {
+  unsubscribeLink = window.api.aiProvider.onLink(() => void openProviderLink())
+  await state.load()
+  await openProviderLink()
 })
+onUnmounted(() => unsubscribeLink?.())
 
 // ==================== 服务商 ====================
 
@@ -429,7 +478,6 @@ async function handleRoleChange(role: ModelRole, value: string | undefined): Pro
     <!-- 一、服务商 -->
     <div class="settings-subsection">
       <div class="subsection-title">{{ $t('aiProvider.sources.title') }}</div>
-      <div class="setting-desc">{{ $t('aiProvider.sources.desc') }}</div>
 
       <div class="source-grid">
         <!-- 占位两张：Provider 通常两三个，多一张少一张真卡片到位时都会跳一下 -->
@@ -488,16 +536,11 @@ async function handleRoleChange(role: ModelRole, value: string | undefined): Pro
           {{ $t('aiProvider.list.add') }}
         </button>
       </div>
-
-      <p v-if="!initialLoading && providers.length === 0" class="setting-desc">
-        {{ $t('aiProvider.list.empty') }}
-      </p>
     </div>
 
     <!-- 二、角色绑定 -->
     <div class="settings-subsection">
       <div class="subsection-title">{{ $t('aiProvider.roles.title') }}</div>
-      <div class="setting-desc">{{ $t('aiProvider.roles.desc') }}</div>
 
       <div class="role-list">
         <div v-for="role in visibleRoles" :key="role" class="setting-item">
@@ -603,6 +646,27 @@ async function handleRoleChange(role: ModelRole, value: string | undefined): Pro
       @add-provider="handleAddFromManager"
     />
 
+    <AppModal
+      :open="linkPreview !== null"
+      :title="$t('aiProvider.link.title')"
+      :ok-text="$t('aiProvider.link.add')"
+      :confirm-loading="linkApplying"
+      centered
+      @ok="applyProviderLink"
+      @cancel="cancelProviderLink"
+    >
+      <div v-if="linkPreview" class="link-groups">
+        <div v-for="group in linkPreview.groups" :key="group.providerId" class="link-group">
+          <span class="link-group-name">{{ group.displayName }}</span>
+          <span class="link-group-meta">
+            {{ PROTOCOL_LABEL[group.protocol] ?? group.protocol }} ·
+            {{ $t('aiProvider.link.models', { count: group.models.length }) }}
+            <template v-if="group.existing"> · {{ $t('aiProvider.link.update') }}</template>
+          </span>
+        </div>
+      </div>
+    </AppModal>
+
     <ProviderCatalogModal
       v-model:visible="showCatalog"
       :catalog="addableCatalog"
@@ -614,6 +678,22 @@ async function handleRoleChange(role: ModelRole, value: string | undefined): Pro
 </template>
 
 <style scoped>
+.link-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.link-group {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.link-group-meta {
+  color: var(--color-text-secondary);
+}
+
 /*
  * settings-section / setting-item / setting-desc 这一套在每个设置面板里都是
  * **各自 scoped 各自写一遍** 的（ProfileAI、McpSettings、ProfileGeneral…），

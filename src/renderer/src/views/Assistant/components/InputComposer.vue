@@ -294,6 +294,16 @@
         >
           <PhUsersThree /> {{ t('assistant.composer.teamMode') }}
         </button>
+        <button
+          v-if="isPmMode"
+          type="button"
+          class="tool-indicator goal-mode"
+          :title="t('assistant.composer.exitPmMode')"
+          aria-pressed="true"
+          @click="cancelPmMode"
+        >
+          <PhClipboardText /> {{ t('assistant.composer.pmMode') }}
+        </button>
         <a-textarea
           ref="textareaRef"
           v-model:value="composerContent"
@@ -449,34 +459,19 @@
                   :key="opt.value"
                   type="button"
                   class="mode-option"
-                  :class="{ active: thinkingLevel === opt.value }"
-                  :aria-pressed="thinkingLevel === opt.value"
+                  :class="{ active: effectiveThinkingLevel === opt.value }"
+                  :aria-pressed="effectiveThinkingLevel === opt.value"
                   @click="selectThinkingLevel(opt.value, $event)"
                 >
                   <span class="thinking-level-name">
                     {{ opt.label }}
-                    <!-- 厂商给这一档起了别名时，把档位原名跟在后面 —— 用户在
-                       官方文档或别的客户端里看到的是原名 -->
-                    <span v-if="opt.original" class="thinking-alias">({{ opt.original }})</span>
+                    <!-- 厂商给这一档起了别名时跟在后面，和厂商文档对得上 -->
+                    <span v-if="opt.alias" class="thinking-alias">({{ opt.alias }})</span>
                   </span>
-                  <span class="mode-option-desc">{{ opt.desc }}</span>
-                  <div v-if="thinkingLevel === opt.value" class="mode-option-check">
+                  <div v-if="effectiveThinkingLevel === opt.value" class="mode-option-check">
                     <PhCheck />
                   </div>
                 </button>
-                <!--
-                选的档位当前模型没有时，内核会夹到最近的一档。不说出来的话
-                这一行一个勾都没有，用户不知道自己这次到底跑在哪一档。
-              -->
-                <div v-if="thinkingClamped" class="mode-dropdown-note">
-                  {{
-                    t('assistantInputComposer.thinking.clamped', {
-                      chosen: thinkingLevel,
-                      actual: effectiveThinkingLevel,
-                      model: thinkingSupport?.modelId ?? ''
-                    })
-                  }}
-                </div>
                 <!-- 「快速」只有支持的模型才露出来（目前是 ChatGPT 订阅），见主进程 supportsFastMode -->
                 <button
                   v-if="thinkingSupport?.fastMode"
@@ -584,18 +579,28 @@
                       :key="option.key"
                       type="button"
                       class="mode-option agent-model-option"
-                      :class="{ active: option.key === selectedAgentModelKey }"
+                      :class="{
+                        active: option.key === selectedAgentModelKey,
+                        unusable: agentOptionVerdict(option)
+                      }"
                       role="menuitemradio"
                       :aria-checked="option.key === selectedAgentModelKey"
                       :title="option.description"
                       @click="selectAgentModel(option)"
                     >
                       <span class="agent-model-option-name">{{ option.modelName }}</span>
+                      <span v-if="agentOptionVerdict(option)" class="agent-model-option-verdict">
+                        {{
+                          agentOptionVerdict(option) === 'fail'
+                            ? t('aiProvider.simple.optionFail')
+                            : t('aiProvider.simple.optionNoTools')
+                        }}
+                      </span>
                       <span v-if="option.badge" class="agent-model-option-badge">
                         {{ option.badge }}
                       </span>
                       <span
-                        v-if="option.modelName !== option.modelId"
+                        v-if="option.modelName !== option.modelId && !agentOptionVerdict(option)"
                         class="mode-option-desc agent-model-option-id"
                       >
                         {{ option.modelId }}
@@ -616,60 +621,6 @@
             <span class="byok-indicator" :aria-label="t('assistantInputComposer.byokEnabled')">
               <PhSliders />
             </span>
-          </AppTooltip>
-          <!--
-          上下文用量。外面只有一个圆环，不带文字 —— 输入框那一排已经够挤了。
-          悬停看详情，**点一下直接压缩**（不用再点第二个按钮）。
-        -->
-          <AppTooltip
-            v-if="contextUsage"
-            placement="top"
-            overlay-class-name="context-usage-tip"
-            :mouse-enter-delay="0.15"
-          >
-            <template #title>
-              <div class="context-tip">
-                <div class="context-tip-head">
-                  <span>{{ t('assistantInputComposer.contextTitle') }}</span>
-                  <span class="context-tip-value">
-                    {{ formatTokens(contextUsage.tokens) }} /
-                    {{ formatTokens(contextUsage.contextWindow) }}（{{ contextUsageLabel }}）
-                  </span>
-                </div>
-                <div class="context-tip-track">
-                  <div
-                    class="context-tip-fill"
-                    :class="{ high: contextUsagePercent >= 80 }"
-                    :style="{ width: `${Math.max(contextUsagePercent, 1.5)}%` }"
-                  />
-                </div>
-              </div>
-            </template>
-            <button
-              type="button"
-              class="context-ring"
-              :class="{ high: contextUsagePercent >= 80, busy: compacting }"
-              :disabled="compacting || props.isGenerating"
-              :aria-label="contextUsageText"
-              @click="handleCompact"
-            >
-              <svg viewBox="0 0 20 20" width="18" height="18">
-                <circle class="context-ring-track" cx="10" cy="10" r="8" />
-                <!--
-                从 12 点开始顺时针：默认起点在 3 点，转 -90° 才符合"进度条"的直觉。
-                dasharray 用整圈周长，dashoffset 按百分比留白。
-              -->
-                <circle
-                  class="context-ring-fill"
-                  cx="10"
-                  cy="10"
-                  r="8"
-                  :stroke-dasharray="RING_CIRCUMFERENCE"
-                  :stroke-dashoffset="ringOffset"
-                  transform="rotate(-90 10 10)"
-                />
-              </svg>
-            </button>
           </AppTooltip>
           <!--
           实时语音。点开就一直听着，说完模型直接答；要动 UE 时它会把指令
@@ -716,11 +667,11 @@
           <!--
           停止任务和挂断通话分别保留入口：挂断后后台任务仍会继续。
 
-          跑着的时候输入框一有东西，这颗就从「停止」换回「发送」：人刚打完一句话，
-          手边这颗最该是发出去，不是把正在跑的那一轮掐了。清空输入框才退回红色停止。
+          跑着的时候停止键一直在。输入框一有东西，发送键出现在它右边：人刚打完一句话，
+          手边那颗是发出去；想掐掉这一轮也不用先把草稿删掉。
         -->
           <AppButton
-            v-if="props.isGenerating && !canSendFollowUp"
+            v-if="props.isGenerating"
             variant="primary"
             shape="circle"
             class="stop-btn"
@@ -733,7 +684,7 @@
             </template>
           </AppButton>
           <AppButton
-            v-else
+            v-if="!props.isGenerating || canSendFollowUp"
             variant="primary"
             shape="circle"
             class="send-btn"
@@ -806,23 +757,30 @@ import { useRouter } from 'vue-router'
 import { agentV3API, type AgentV3SkillSummary } from '@/api/agentV3'
 import assetNoteAPI from '@renderer/api/assetNote'
 import { aiProviderAPI } from '@/api/aiProvider'
+import { modelSwitchBlocker } from '@/views/System/Preferences/panels/AIProviders/modelSwitchCheck'
+import { useModelConfigMode } from '@/views/System/Preferences/panels/AIProviders/useModelConfigMode'
+import {
+  checkupState,
+  findCheckup
+} from '@/views/System/Preferences/panels/AIProviders/simpleModelConfig'
 import {
   buildThinkingOptions,
   resolveEffectiveLevel,
-  thinkingDisplayLabel,
   type ModelThinkingSupport
 } from '../composables/thinkingLevels'
 import { buildAgentModelCatalog, type AgentModelOption } from '../composables/agentModelSelection'
-import type {
-  AttachmentKind,
-  ChatMediaFile,
-  SteerAttachments
+import {
+  CHAT_AUDIO_EXTENSIONS,
+  CHAT_DOC_EXTENSIONS,
+  CHAT_VIDEO_EXTENSIONS,
+  type AttachmentKind,
+  type ChatMediaFile,
+  type SteerAttachments
 } from '../composables/turnAttachments'
 import type { ExcelFileInfo } from '@renderer/store/modules/chatMessages'
 import { objectStorageAPI } from '@renderer/api/objectStorage'
 import { resolveFollowUpAction } from '../composables/followUpQueue'
 import { resolveComposerKeyAction } from '../composables/sendShortcut'
-import { formatTokenCount } from '../composables/tokenUsageFormat'
 import { useI18n } from 'vue-i18n'
 import { message } from '@/utils/messageManager'
 import { useAIConfigStore } from '@/store/modules/aiConfig'
@@ -851,6 +809,7 @@ import {
   PhStop,
   PhTarget,
   PhUsersThree,
+  PhClipboardText,
   PhWarning,
   PhX,
   PhXCircle,
@@ -890,13 +849,15 @@ import {
   matchRunCommand,
   parseGoalCommandDraft,
   parseTeamCommandDraft,
+  parsePmCommandDraft,
+  buildPmCommandDraft,
   slashCommandInsertion,
   type SlashCommand
 } from './slashCommands'
 import VoiceRing from './VoiceRing.vue'
 import type { RealtimeVoiceState } from '../composables/useRealtimeVoice'
 import { startVoiceIn } from '../composables/voiceAssistant'
-import type { SettingsView } from '@core/shared/aiProvider'
+import type { ModelCheckupView, SettingsView } from '@core/shared/aiProvider'
 
 type PendingImage = ChatImageDraft
 
@@ -1069,14 +1030,21 @@ const teamCommandText = computed(() =>
   isImageGenerationMode.value ? null : parseTeamCommandDraft(content.value)
 )
 const isTeamMode = computed(() => teamCommandText.value !== null)
+// `/pm ` 同上
+const pmCommandText = computed(() =>
+  isImageGenerationMode.value ? null : parsePmCommandDraft(content.value)
+)
+const isPmMode = computed(() => pmCommandText.value !== null)
 const composerContent = computed<string>({
-  get: () => goalCommandText.value ?? teamCommandText.value ?? content.value,
+  get: () => goalCommandText.value ?? teamCommandText.value ?? pmCommandText.value ?? content.value,
   set: (value) => {
     content.value = isGoalMode.value
       ? buildGoalCommandDraft(value)
       : isTeamMode.value
         ? buildTeamCommandDraft(value)
-        : value
+        : isPmMode.value
+          ? buildPmCommandDraft(value)
+          : value
   }
 })
 
@@ -1090,6 +1058,33 @@ function cancelTeamMode(): void {
   const objective = parseTeamCommandDraft(content.value)
   if (objective === null) return
   content.value = objective
+}
+
+function cancelPmMode(): void {
+  const objective = parsePmCommandDraft(content.value)
+  if (objective === null) return
+  content.value = objective
+}
+
+/** 去掉输入框前面的模式标签。有标签可去时返回 true */
+function removeModeTag(): boolean {
+  if (isGoalMode.value) {
+    cancelGoalMode()
+    return true
+  }
+  if (isTeamMode.value) {
+    cancelTeamMode()
+    return true
+  }
+  if (isPmMode.value) {
+    cancelPmMode()
+    return true
+  }
+  if (isImageGenerationMode.value) {
+    emit('cancel-image-generation')
+    return true
+  }
+  return false
 }
 
 const isAgentMode = computed(() => !!props.isAgentMode)
@@ -1201,7 +1196,11 @@ const fullAccessScopes = computed(() => [
 const agentModelSettings = ref<SettingsView | null>(null)
 const agentModelLoading = ref(false)
 const agentModelSaving = ref(false)
+/** 设置「模型」页选的配置方式：精简配置下换模型先体检 */
+const modelConfig = useModelConfigMode()
 const agentModelLoadError = ref(false)
+/** 精简配置下测过的结论：用不了的选项置灰并写明原因（仍可点，点了会重测） */
+const agentModelCheckups = ref<ModelCheckupView[]>([])
 const showAgentModelDropdown = ref(false)
 
 /** 模型跟着对话走：这条对话绑过模型就显示它，没绑过（还没发过消息）显示全局默认 */
@@ -1225,6 +1224,12 @@ const agentModelTriggerTitle = computed(() => {
   const label = agentModelCatalog.value?.selected?.fullLabel ?? currentAgentModelLabel.value
   return t('assistantInputComposer.model.current', { model: label })
 })
+function agentOptionVerdict(option: AgentModelOption): 'fail' | 'notools' | null {
+  const verdict = checkupState(
+    findCheckup(agentModelCheckups.value, option.providerId, option.modelId)
+  )
+  return verdict === 'ok' ? null : verdict
+}
 const modelSwitchDisabled = computed(
   () => !!props.disabled || !!props.isGenerating || agentModelSaving.value
 )
@@ -1234,7 +1239,17 @@ async function loadAgentModels(): Promise<void> {
   agentModelLoading.value = true
   agentModelLoadError.value = false
   try {
-    agentModelSettings.value = await aiProviderAPI.getSettings()
+    const [settings, checkups] = await Promise.all([
+      aiProviderAPI.getSettings(),
+      // 体检记录只用来置灰，读不到（含同步抛错）也不能拖垮模型列表
+      modelConfig.mode.value === 'simple'
+        ? Promise.resolve()
+            .then(() => aiProviderAPI.checkups())
+            .catch(() => [])
+        : Promise.resolve([])
+    ])
+    agentModelSettings.value = settings
+    agentModelCheckups.value = checkups
   } catch (error) {
     agentModelLoadError.value = true
     console.warn('[输入框] 读取 Agent 模型列表失败:', error)
@@ -1267,6 +1282,24 @@ function closeAgentModelDropdown(): void {
   showAgentModelDropdown.value = false
 }
 
+/**
+ * 模型面板可能是被拦截自动打开的，焦点不在面板里，Esc 在 document 上兜一层。
+ *
+ * 走捕获阶段并截住事件：面板是最上层，Esc 只关它。走冒泡的话，焦点所在的输入框
+ * （例如正在编辑的历史消息）先收到 Esc，把编辑框连同改过的文字一起关掉，面板反而还开着。
+ */
+function closeAgentModelDropdownOnEscape(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  event.preventDefault()
+  event.stopPropagation()
+  closeAgentModelDropdown()
+}
+watch(showAgentModelDropdown, (visible) => {
+  if (visible) document.addEventListener('keydown', closeAgentModelDropdownOnEscape, true)
+  else document.removeEventListener('keydown', closeAgentModelDropdownOnEscape, true)
+})
+onUnmounted(() => document.removeEventListener('keydown', closeAgentModelDropdownOnEscape, true))
+
 function openModelSettings(): void {
   closeAgentModelDropdown()
   void router.push({ path: '/preferences', query: { tab: 'models' } })
@@ -1279,6 +1312,17 @@ async function selectAgentModel(option: AgentModelOption): Promise<void> {
   showAgentModelDropdown.value = false
   agentModelSaving.value = true
   try {
+    // 精简配置下先体检选中的模型：能调工具才换，换不了留在原来的模型上并说明原因
+    if (modelConfig.mode.value === 'simple') {
+      const blocker = await modelSwitchBlocker(option.providerId, option.modelId, option.modelName)
+      agentModelCheckups.value = await Promise.resolve()
+        .then(() => aiProviderAPI.checkups())
+        .catch(() => agentModelCheckups.value)
+      if (blocker) {
+        message.error(blocker)
+        return
+      }
+    }
     // 先改这条对话，再改全局默认：别的对话各自绑着自己的模型不受影响，
     // 以后新开的对话从这个模型起步
     if (props.chatSid) {
@@ -1313,21 +1357,18 @@ async function selectAgentModel(option: AgentModelOption): Promise<void> {
  */
 const thinkingSupport = ref<ModelThinkingSupport | null>(null)
 
-/**
- * 档位名不翻译，只翻译右边那句说明 —— 档位是模型自己的词汇，
- * 用户在厂商文档和别的客户端里看到的就是 low / high / xhigh 这些词。
- */
-const describeThinkingLevel = (level: AgentV3ThinkingLevel): string =>
-  t(`assistantInputComposer.thinking.${level}Desc`)
+/** 档位名跟界面语言走，见 ThinkingOption.label */
+const thinkingLevelName = (level: AgentV3ThinkingLevel): string =>
+  t(`assistantInputComposer.thinking.levels.${level}`)
 
 const thinkingOptions = computed(() =>
-  buildThinkingOptions(thinkingSupport.value, describeThinkingLevel)
+  buildThinkingOptions(thinkingSupport.value, thinkingLevelName)
 )
 
 const showThinkingDropdown = ref(false)
 const thinkingLevel = computed(() => aiConfigStore.agentThinkingLevel)
 
-/** 选的档位当前模型没有时，内核会夹到最近的一档 —— 界面得说出来 */
+/** 选的档位当前模型没有时，内核会夹到最近的一档；触发器和勾都按这一档显示 */
 const effectiveThinkingLevel = computed(() =>
   resolveEffectiveLevel(thinkingLevel.value, thinkingSupport.value)
 )
@@ -1335,12 +1376,9 @@ const effectiveThinkingLevel = computed(() =>
 const fastModeOn = computed(
   () => aiConfigStore.agentFastMode && thinkingSupport.value?.fastMode === true
 )
-const thinkingClamped = computed(() => effectiveThinkingLevel.value !== thinkingLevel.value)
 
 /** 触发器上那个词。显示实际会用的那一档，不是用户存的那一档 */
-const currentThinkingLabel = computed(() =>
-  thinkingDisplayLabel(effectiveThinkingLevel.value, thinkingSupport.value)
-)
+const currentThinkingLabel = computed(() => thinkingLevelName(effectiveThinkingLevel.value))
 
 /**
  * 触发器的 title / aria-label。
@@ -1463,134 +1501,6 @@ const vClickOutside = {
     document.removeEventListener('click', (el as ClickOutsideEl)._clickOutside)
   }
 }
-
-// ==================== Token 估算 ====================
-/**
- * 真实上下文用量。
- *
- * 取代原来那个渲染层估算：它只数屏幕上的消息，算不到系统提示词、77 个工具的
- * 定义、工具返回值和压缩后的摘要 —— 和模型真正看到的差着数量级。
- * 这里的数由内核在每轮组装上下文时算出来推给界面。
- *
- * 第一轮跑起来之前没有数据，那时**不显示**而不是显示一个估的数：
- * 宁可空着，也不要给一个会误导判断的数字。
- */
-const contextUsage = computed(() =>
-  props.chatSid ? chatSessionsStore.getContextUsage(props.chatSid) : undefined
-)
-
-const contextUsagePercent = computed(() => {
-  const usage = contextUsage.value
-  if (!usage || usage.contextWindow <= 0) return 0
-  return Math.min(100, Math.round((usage.tokens / usage.contextWindow) * 100))
-})
-
-/**
- * 12345 → 12.3k，1000000 → 1M。
- *
- * 上下文动辄几万 token，原样铺开一排数字读不出量级；而百万窗口写成
- * 「1000k」既啰嗦又容易看错位数，厂商自己也都写 1M。
- *
- * 实现搬去了 `composables/tokenUsageFormat.ts` —— 回复下面的本轮用量要用同一套
- * 口径，两处各写一份的话早晚会一个显示 12.3k、另一个显示 12345。
- */
-const formatTokens = formatTokenCount
-
-/**
- * 芯片上那一小段文字。
- *
- * 百分比不足 1 时显示 `<1%` 而不是 `0%` —— 大窗口模型（Gemini 1M）聊上
- * 十几轮也才百分之几，一直显示 0% 会让人以为这个指示器坏了。
- */
-const contextUsageLabel = computed(() => {
-  const usage = contextUsage.value
-  if (!usage) return ''
-  if (contextUsagePercent.value < 1) return '<1%'
-  return `${contextUsagePercent.value}%`
-})
-
-/** 记在 store 里按对话分开，切走标签页再回来还能看到「正在压」，见 `setCompacting` */
-const compacting = computed(() =>
-  props.chatSid ? chatSessionsStore.isCompacting(props.chatSid) : false
-)
-
-/** 圆环半径 8 的周长（2πr）。dasharray/dashoffset 都按它算 */
-const RING_CIRCUMFERENCE = Number((2 * Math.PI * 8).toFixed(2))
-
-/**
- * 圆环留白长度。
- *
- * 百分比很小时也留一小段可见的弧（下限 4%），否则 1% 的时候环上什么都看不到，
- * 用户分不清「刚开始」和「指示器坏了」。
- */
-const ringOffset = computed(() => {
-  const shown = Math.max(contextUsagePercent.value, 4)
-  return ((100 - shown) / 100) * RING_CIRCUMFERENCE
-})
-
-/**
- * 手动压缩。
- *
- * 自动压缩只在快撑满时才动手，但用户常常**提前**就想压：一段探索跑完了、
- * 接下来换个方向，早期那堆试错留着只是占地方还让模型分心。
- */
-async function handleCompact(): Promise<void> {
-  // 先把对话定下来：压缩期间用户可能切到别的对话，await 回来再读 props.chatSid
-  // 就会把新用量写到别人头上
-  const chatSid = props.chatSid
-  if (!chatSid || compacting.value) return
-  const sessionId = chatSessionsStore.getAgentSessionId(chatSid)
-  if (!sessionId) {
-    message.warning(t('assistantInputComposer.compactNoSession'))
-    return
-  }
-
-  chatSessionsStore.setCompacting(chatSid, true)
-  try {
-    const result = await window.api.agentV3.compact({ sessionId })
-    if (!result.success) {
-      // 主进程只回「哪一种情况」，措辞在这里。它写的是实现语言
-      //（「最近这几轮本来就要完整保留」是在解释保留额度，不是在告诉用户
-      // 该怎么办），而且绕过 i18n，英文界面会蹦出中文。
-      const key = result.reason && result.reason !== 'error' ? result.reason : ''
-      message.warning(
-        key
-          ? t(`assistantInputComposer.compactReason.${key}`)
-          : result.error || t('assistantInputComposer.compactFailed')
-      )
-      return
-    }
-
-    // 压完立刻把指示器刷新到新值 —— 否则用户点了「压缩」，数字纹丝不动，
-    // 只能怀疑是不是没生效（下一轮对话才会重新上报）
-    if (result.tokensAfter !== undefined && result.contextWindow) {
-      chatSessionsStore.setContextUsage(chatSid, {
-        tokens: result.tokensAfter,
-        contextWindow: result.contextWindow
-      })
-    }
-    message.success(
-      t('assistantInputComposer.compactDone', {
-        before: formatTokens(result.tokensBefore ?? 0),
-        after: formatTokens(result.tokensAfter ?? 0)
-      })
-    )
-  } catch (error) {
-    message.error(error instanceof Error ? error.message : String(error))
-  } finally {
-    chatSessionsStore.setCompacting(chatSid, false)
-  }
-}
-
-const contextUsageText = computed(() => {
-  const usage = contextUsage.value
-  if (!usage) return ''
-  return t('assistantInputComposer.contextUsage', {
-    used: formatTokens(usage.tokens),
-    total: formatTokens(usage.contextWindow),
-    percent: contextUsageLabel.value
-  })
-})
 
 // ==================== 右键菜单 ====================
 function handleContextMenu(): void {
@@ -1962,6 +1872,22 @@ function togglePlusMenu(): void {
   focus()
 }
 
+/**
+ * 面板开着时焦点可能不在输入框里（点过面板外的按钮、窗口切回来），
+ * 输入框那条 Esc 就收不到。在 document 上兜一层；输入框已经处理过的
+ * （preventDefault 了）不再重复处理。
+ */
+function closeSkillMenuOnEscape(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  event.preventDefault()
+  closeSkillMenu()
+}
+watch(skillMenuVisible, (visible) => {
+  if (visible) document.addEventListener('keydown', closeSkillMenuOnEscape)
+  else document.removeEventListener('keydown', closeSkillMenuOnEscape)
+})
+onUnmounted(() => document.removeEventListener('keydown', closeSkillMenuOnEscape))
+
 function handleMenuAttach(): void {
   closeSkillMenu()
   triggerFileInput()
@@ -2054,53 +1980,6 @@ interface PendingExcelFile {
 }
 const pendingExcelFiles = ref<PendingExcelFile[]>([])
 
-/**
- * 对话里能直接拖进来的文档格式。
- *
- * 与主进程 documentLoader 的 ANYDOC_EXTENSIONS 同源 —— 那边解析得了、这边却
- * 默默忽略，用户只会以为拖拽坏了。xlsx/xls 不在此列：它们另有 Excel 分支。
- */
-const CHAT_DOC_EXTENSIONS = new Set([
-  'pdf',
-  'doc',
-  'docx',
-  'docm',
-  'ppt',
-  'pps',
-  'pot',
-  'pptx',
-  'pptm',
-  'ppsx',
-  'ppsm',
-  'odt',
-  'ods',
-  'odp',
-  'rtf',
-  'epub',
-  // 纯文本与表格：主进程 documentLoader 的 TEXT_EXTENSIONS 也认，
-  // 拖进来却不收只会让人以为坏了
-  'txt',
-  'md',
-  'markdown',
-  'csv',
-  'json'
-])
-
-/**
- * 能拖进对话的视频格式。与主进程 `videoFileAnalysis` 的 VIDEO_EXTENSION 同源。
- *
- * 它们不会被直接发给模型 —— 主进程先让视频模型看一遍，看不了就抽帧，
- * 进对话的是描述文字或联系表。见 `services/attachmentIngest.ts`。
- */
-const CHAT_VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v'])
-
-/**
- * 音频。和视频走同一批模型 —— 能看视频的多模态模型基本都能听音频，
- * 厂商那边是同一套接口，只是请求分片不同（见 `configuredVideoAnalysis`）。
- * 所以用户勾一次「视频」能力，音视频都能用，不用再单勾一次。
- */
-const CHAT_AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'opus', 'aiff'])
-
 // 文档与视频的待处理状态。两者共用一条链路：都是「本地先解释成文本（或帧），再进对话」
 interface PendingDocFile {
   file: File
@@ -2179,7 +2058,9 @@ const placeholderText = computed(() => {
     if (queuedFollowUps.value.length > 0 && followUpBehavior.value === 'queue') {
       return t('assistantInputComposer.placeholderQueued')
     }
-    return t('assistant.composer.placeholderSteer')
+    return followUpBehavior.value === 'queue'
+      ? t('assistant.composer.placeholderQueue')
+      : t('assistant.composer.placeholderSteer')
   }
   if (isImageGenerationMode.value) {
     return t('assistant.composer.placeholderImage')
@@ -2801,10 +2682,7 @@ function handleSend(event?: Event): void {
   if (!isImageGenerationMode.value && !props.isGenerating && !agentModelCatalog.value?.selected) {
     // 原生点击的冒泡可能晚于 nextTick，直接阻止本次点击关闭刚打开的设置入口。
     event?.stopPropagation()
-    showAgentModelDropdown.value = true
-    syncAgentModelDropdownHeight()
-    message.info(t('assistantInputComposer.model.required'))
-    void loadAgentModels()
+    promptAgentModelRequired()
     return
   }
 
@@ -3074,6 +2952,75 @@ ${content.value}`
   focus()
 }
 
+/**
+ * 把一段字放回输入框，接在用户正在打的字前面。
+ * 页面停止任务时用它退回排着没发的消息 —— 停掉的是这一轮，不是用户写好的话。
+ */
+function restoreText(text: string): void {
+  if (!text) return
+  const current = content.value.trim()
+  content.value = current
+    ? `${text}
+
+${content.value}`
+    : text
+}
+
+/**
+ * 页面上的建议卡片点进来：当作用户在输入框里打了这句再按发送，
+ * 没选模型时一样拦下来、保留草稿并打开模型选择。
+ *
+ * 推迟到这次点击冒泡完再发：拦下时打开的模型面板挂着 click-outside，
+ * 同一下点击冒到 document 会把它当场关掉。
+ */
+function submitText(text: string): void {
+  // 输入框里已经有草稿或附件：不替用户发，也不覆盖，把卡片文字接到草稿前面让用户自己改
+  const hasDraft =
+    composerContent.value.trim().length > 0 ||
+    pendingImages.value.length > 0 ||
+    pendingExcelFiles.value.length > 0 ||
+    pendingDocFiles.value.length > 0
+  if (hasDraft) {
+    // 同一张卡片点第二次：草稿已经以这段文字开头，不再插一遍
+    if (!content.value.trimStart().startsWith(text.trim())) restoreText(text)
+    return
+  }
+  content.value = text
+  window.setTimeout(() => handleSend(), 0)
+}
+
+/**
+ * 没选模型时的拦截：打开模型选择并提示。发送和重新生成、编辑重发共用。
+ * 重新生成、编辑重发不碰输入框，提示里不提草稿。
+ */
+function promptAgentModelRequired(keepsDraft = true): void {
+  showAgentModelDropdown.value = true
+  syncAgentModelDropdownHeight()
+  message.info(
+    t(
+      keepsDraft
+        ? 'assistantInputComposer.model.required'
+        : 'assistantInputComposer.model.requiredNoDraft'
+    )
+  )
+  void loadAgentModels()
+}
+
+/**
+ * 重新生成、编辑重发之前问一句模型可用没有。没有就和发送一样拦下来，
+ * 调用方据此在删消息之前就退出。
+ *
+ * 打开面板推迟到这次点击冒泡完：面板挂着 click-outside，同一下点击会把它当场关掉。
+ */
+function requireAgentModel(options: { keepsDraft?: boolean } = {}): boolean {
+  if (agentModelCatalog.value?.selected) return true
+  const keepsDraft = options.keepsDraft ?? true
+  window.setTimeout(() => promptAgentModelRequired(keepsDraft), 0)
+  return false
+}
+
+defineExpose({ restoreText, submitText, requireAgentModel })
+
 /** 排着的消息。父组件没传就是空 —— 模板里不用到处判空 */
 const queuedFollowUps = computed(() => props.queuedFollowUps ?? [])
 
@@ -3094,8 +3041,32 @@ watch(
  */
 function handleKeydown(e: KeyboardEvent): void {
   if (props.disabled) return
+  // 输入法还在选字：这一下回车/Esc 是给输入法的
+  if (e.isComposing || e.keyCode === 229) return
 
   if (skillMenuVisible.value && skillCommandMenuRef.value?.onKeydown(e)) return
+
+  // Esc：有菜单先关菜单，没有菜单而在跑就停下这一轮
+  if (e.key === 'Escape') {
+    if (showMentionPopover.value || showWikiPopover.value || showAgentModelDropdown.value) {
+      e.preventDefault()
+      showMentionPopover.value = false
+      showWikiPopover.value = false
+      showAgentModelDropdown.value = false
+      return
+    }
+    if (props.isGenerating) {
+      e.preventDefault()
+      handleStop()
+    }
+    return
+  }
+
+  // 输入框空着再按退格：删掉前面的模式标签（目标、工作室、生图），和删一个字符一样顺手
+  if (e.key === 'Backspace' && composerContent.value === '' && removeModeTag()) {
+    e.preventDefault()
+    return
+  }
 
   // 修复在输入框中无法使用快捷键全选的问题
   const isSelectAll = (e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'a'
@@ -3978,8 +3949,9 @@ onMounted(() => {
   font-weight: 500;
 }
 
-/* 有标签时标签紧跟名字，空白让给标签后面 */
-.agent-model-option-name:has(+ .agent-model-option-badge) {
+/* 有标签或「用不了」的原因时紧跟名字，空白让给它后面 */
+.agent-model-option-name:has(+ .agent-model-option-badge),
+.agent-model-option-name:has(+ .agent-model-option-verdict) {
   flex: 0 1 auto;
 }
 
@@ -3996,6 +3968,18 @@ onMounted(() => {
   background: var(--color-bg-surface-hover);
   border: 1px solid var(--color-border-strong);
   border-radius: 4px;
+}
+
+.agent-model-option.unusable .agent-model-option-name {
+  color: var(--color-text-muted);
+}
+
+.agent-model-option-verdict {
+  flex: none;
+  margin-right: auto;
+  margin-left: var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 
 .agent-model-option-id {
@@ -4172,67 +4156,6 @@ onMounted(() => {
 
   &:hover {
     transform: scale(1.06);
-  }
-}
-
-/* 上下文用量指示器。纯展示 —— V3 会自动压缩，没有需要用户点的动作 */
-/* 用量指示器：外面只有一个圆环，悬停看详情，点一下直接压缩 */
-.context-ring {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  border-radius: 50%;
-  color: var(--color-text-primary);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  margin-right: 4px;
-
-  &:hover:not(:disabled) {
-    color: var(--color-text-primary);
-    background: var(--color-bg-surface-hover);
-  }
-
-  &:active:not(:disabled) {
-    transform: scale(0.92);
-  }
-
-  &:disabled {
-    cursor: not-allowed;
-  }
-}
-
-.context-ring-track {
-  fill: none;
-  stroke: var(--color-border);
-  stroke-width: 2.5;
-}
-
-.context-ring-fill {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  transition: stroke-dashoffset 0.35s ease;
-}
-
-/* 快满了要看得见 —— 再往后就会触发压缩，早期结论可能被摘要掉 */
-.context-ring.high {
-  color: var(--color-warning-text);
-}
-
-/* 压缩中：整个环转起来，比换个图标更能说明"正在处理这件事" */
-.context-ring.busy svg {
-  animation: context-ring-spin 1s linear infinite;
-}
-
-@keyframes context-ring-spin {
-  to {
-    transform: rotate(360deg);
   }
 }
 
@@ -4709,47 +4632,5 @@ onMounted(() => {
 .popover-fade-leave-to {
   opacity: 0;
   transform: translateY(8px);
-}
-</style>
-
-<style lang="less">
-/* 悬停卡片 teleport 到 body，scoped 样式够不着，这一段必须是全局的。
-   只放宽最小宽度 —— 里面是个两栏的用量表，太窄会折行。
-   颜色、留白、圆角、投影一律走全局的提示气泡外观（antd-override.css）。 */
-.context-usage-tip .app-tooltip {
-  min-width: 220px;
-}
-
-.context-tip-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-  font-size: 12px;
-  color: var(--color-text-primary);
-}
-
-.context-tip-value {
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
-}
-
-.context-tip-track {
-  height: 5px;
-  border-radius: 999px;
-  background: var(--color-bg-surface-hover);
-  overflow: hidden;
-}
-
-.context-tip-fill {
-  height: 100%;
-  border-radius: inherit;
-  background: var(--color-accent-solid);
-  transition: width 0.3s ease;
-}
-
-.context-tip-fill.high {
-  background: var(--color-warning-solid);
 }
 </style>

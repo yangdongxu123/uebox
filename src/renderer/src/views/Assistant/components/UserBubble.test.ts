@@ -1,4 +1,5 @@
 import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PhCopy, PhPencilSimple, PhTarget, PhUsersThree } from '@phosphor-icons/vue'
 import type { ChatMessageContent } from '@renderer/store/modules/chatMessages'
@@ -79,9 +80,19 @@ describe('UserBubble command modes', () => {
     expect(wrapper.get('textarea').element.value).toBe(content)
     await wrapper.get('textarea').setValue(`/${command} 做两扇门`)
     await wrapper.get('textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
-    expect(wrapper.emitted('confirm-edit')).toEqual([
-      [{ id: 'editable-message', newContent: `/${command} 做两扇门`, originalContent: content }]
-    ])
+    const emitted = wrapper.emitted('confirm-edit')
+    expect(emitted).toHaveLength(1)
+    const payload = emitted![0][0] as { reopen: () => void }
+    expect(payload).toMatchObject({
+      id: 'editable-message',
+      newContent: `/${command} 做两扇门`,
+      originalContent: content
+    })
+    // 确认框里取消：回到编辑态，改好的文字还在
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    payload.reopen()
+    await nextTick()
+    expect(wrapper.get('textarea').element.value).toBe(`/${command} 做两扇门`)
     vi.runOnlyPendingTimers()
     wrapper.unmount()
   })
@@ -96,6 +107,41 @@ describe('UserBubble command modes', () => {
     await wrapper.setProps({ content: '普通消息' })
     expect(wrapper.find('.command-mode').exists()).toBe(false)
     expect(wrapper.get('.text-content').text()).toBe('普通消息')
+    wrapper.unmount()
+  })
+})
+
+describe('UserBubble edit and toolbar', () => {
+  it('keeps the edit draft when the parent reopens synchronously', async () => {
+    const wrapper = mount(UserBubble, {
+      props: { id: 'blocked-edit', content: '原来的话' },
+      // 父组件在 emit 里同步重开（没选模型被拦下）
+      attrs: { onConfirmEdit: (payload: { reopen: () => void }) => payload.reopen() },
+      attachTo: document.body
+    })
+    const editButton = wrapper
+      .findAll('button')
+      .find((button) => button.findComponent(PhPencilSimple).exists())
+    await editButton!.trigger('click')
+    await wrapper.get('textarea').setValue('改过的话')
+    await wrapper.get('textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
+    await nextTick()
+    await nextTick()
+
+    const textarea = wrapper.get('textarea').element as HTMLTextAreaElement
+    expect(textarea.value).toBe('改过的话')
+    expect(document.activeElement).toBe(textarea)
+    expect(textarea.selectionStart).toBe('改过的话'.length)
+    wrapper.unmount()
+  })
+
+  it('renders copy and edit as focusable buttons with accessible names', () => {
+    const wrapper = mount(UserBubble, { props: { id: 'toolbar', content: '一句话' } })
+    const buttons = wrapper.findAll('.tools button')
+    expect(buttons).toHaveLength(2)
+    for (const button of buttons) {
+      expect(button.attributes('aria-label')).toBeTruthy()
+    }
     wrapper.unmount()
   })
 })

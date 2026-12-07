@@ -7,14 +7,18 @@ import {
   type ProbeCaveat,
   type ProbeFailure,
   type ProbeSkipCode,
+  type ProviderKind,
   type ProviderProtocol
 } from '../../shared/aiProvider'
 import { CODEBUDDY_ORIGIN } from './codebuddy'
+import { chatModel, isChatSpec } from './creatorPlan/apply'
 import { resolveApiKey } from './credentials'
 import { requestEmbeddings } from './embedding'
 import { requestJudgement } from './judge'
+import { requestRerank } from './rerank'
 import { requestSpeech } from './speech'
 import { probeStt } from './stt'
+import { listedModelCategory } from './modelCategory'
 import { complete, completeText, resolveModel, userMessage } from './piCompletion'
 import type { ModelConfig, ProviderConfig } from './types'
 
@@ -147,6 +151,11 @@ export async function testProvider(
         { reachable: { type: 'noul', instructions: 'Is this text in English?' } },
         PROBE_TIMEOUT_MS
       )
+      return { ok: true }
+    }
+
+    if (provider.kind === 'rerank') {
+      await requestRerank(provider, modelId, 'ping', ['ping', 'pong'], PROBE_TIMEOUT_MS)
       return { ok: true }
     }
 
@@ -290,8 +299,8 @@ export function describeProbeError(error: unknown): ProbeFailure {
 /**
  * 从厂商拉取可用模型列表。
  *
- * 只有 OpenAI 系协议有通用的 `/models`；Anthropic 与 Google 的模型集合
- * 变化很慢，走内置目录即可，这里明确返回「不支持」而不是假装拉了个空列表。
+ * OpenAI 系协议拉 `/models`，Anthropic 拉 `/v1/models`；Google 走内置目录，
+ * 这里明确返回「不支持」而不是假装拉了个空列表。
  */
 export async function listRemoteModels(
   provider: ProviderConfig
@@ -317,7 +326,28 @@ export async function listRemoteModels(
     return { ok: false, error: { code: 'listUnsupportedGenerative' } }
   }
 
-  if (provider.protocol === 'anthropic-messages' || provider.protocol === 'google-generative-ai') {
+  if (provider.protocol === 'google-generative-ai') {
+    return { ok: false, error: { code: 'listUnsupportedProtocol' } }
+  }
+
+  // Anthropic 官方和多数中转网关都有 `/v1/models`，返回形状与 OpenAI 相同。
+  // 官方认 x-api-key，网关多半认 Bearer，两种都试；都拉不到再让用户手填
+  if (provider.protocol === 'anthropic-messages') {
+    const base = provider.baseUrl.replace(/\/+$/, '')
+    const url = `${/\/v1$/.test(base) ? base : `${base}/v1`}/models?limit=1000`
+    const apiKey = await resolveApiKey(provider.apiKey).catch(() => '')
+    const attempts: Array<Record<string, string>> = [
+      { 'x-api-key': apiKey || '', 'anthropic-version': '2023-06-01' },
+      apiKey ? { Authorization: `Bearer ${apiKey}` } : {}
+    ]
+    for (const auth of attempts) {
+      const result = await fetchModelList(
+        url,
+        { ...(provider.headers || {}), ...auth },
+        provider.kind
+      )
+      if (result.ok) return result
+    }
     return { ok: false, error: { code: 'listUnsupportedProtocol' } }
   }
 
@@ -332,25 +362,71 @@ export async function listRemoteModels(
     return { ok: false, error: { code: 'listUnsupportedProtocol' } }
   }
 
+  let headers: Record<string, string>
   try {
     const apiKey = await resolveApiKey(provider.apiKey)
-    const headers: Record<string, string> = { ...(provider.headers || {}) }
+    headers = { ...(provider.headers || {}) }
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+  } catch (error) {
+    return { ok: false, error: describeProbeError(error) }
+  }
+  return fetchModelList(`${provider.baseUrl}/models`, headers, provider.kind)
+}
 
-    const response = await fetch(`${provider.baseUrl}/models`, {
-      headers,
-      signal: AbortSignal.timeout(20_000)
-    })
+/**
+ * `/models` 里的一项 → 模型配置。id 是空的回 null。
+ *
+ * 中转站给对话模型带 `box_spec`（和 Box Plan 清单同一份规格：视觉、推理档位、上下文），
+ * 带了就照它填。别的厂商不带，默认勾上工具和视觉，其余由用户自己标。
+ */
+export function modelFromListItem(
+  item: { id?: unknown; box_spec?: unknown } | null | undefined
+): ModelConfig | null {
+  const id = String(item?.id || '').trim()
+  if (!id) return null
+  if (!isChatSpec(item?.box_spec)) return { id, supportsTools: true, supportsVision: true }
+  const model: ModelConfig = { ...chatModel(item.box_spec), id }
+  // 规格里的显示名就是模型名。不写：留空时界面本来就显示 id
+  delete model.displayName
+  return model
+}
+
+/**
+ * 只留这个来源用途对得上的模型（#15：对话来源一键导入混进了生图模型）。
+ *
+ * 对话来源严格只留对话模型。生图、向量、重排来源按名字认不全（Kolors、各家自起的名字），
+ * 一个都认不出时整张表照旧给出，让用户自己删，免得把能用的全滤掉。
+ */
+export function keepForKind<T extends { id?: unknown; supported_endpoint_types?: unknown }>(
+  items: T[],
+  kind: ProviderKind
+): T[] {
+  const category = (item: T): string =>
+    listedModelCategory(String(item?.id ?? ''), item?.supported_endpoint_types)
+  if (kind === 'chat') return items.filter((item) => category(item) === 'chat')
+  if (kind !== 'image' && kind !== 'embedding' && kind !== 'rerank') return items
+  const matched = items.filter((item) => category(item) === kind)
+  return matched.length > 0 ? matched : items
+}
+
+async function fetchModelList(
+  url: string,
+  headers: Record<string, string>,
+  kind: ProviderKind
+): Promise<{ ok: true; models: ModelConfig[] } | { ok: false; error: ProbeFailure }> {
+  try {
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) })
     if (!response.ok) {
       return { ok: false, error: { code: 'listHttpError', raw: String(response.status) } }
     }
 
-    const payload = (await response.json()) as { data?: Array<{ id?: unknown }> }
-    const models = (payload.data || [])
-      .map((item) => String(item?.id || '').trim())
-      .filter(Boolean)
-      .sort()
-      .map<ModelConfig>((id) => ({ id, supportsTools: true }))
+    const payload = (await response.json()) as {
+      data?: Array<{ id?: unknown; box_spec?: unknown; supported_endpoint_types?: unknown }>
+    }
+    const models = keepForKind(payload.data || [], kind)
+      .map(modelFromListItem)
+      .filter((model): model is ModelConfig => model !== null)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 
     if (models.length === 0) {
       return { ok: false, error: { code: 'listEmpty' } }

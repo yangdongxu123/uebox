@@ -46,6 +46,8 @@ export interface DisplayApproval {
    * 放在这里而不是各视图里，是因为「这一步有多危险」不该有两套判断（见文件头）。
    */
   typeLabel: string
+  /** 不可撤销（risk = destructive）。确认按钮按危险样式画，焦点默认给「拒绝」 */
+  destructive: boolean
   description: string
   details?: Record<string, unknown>
   /**
@@ -136,6 +138,30 @@ export function useApprovalDisplay(): ApprovalDisplay {
     const request = approvals.current
     if (!request) return null
 
+    // 按对象审批（操作电脑）：用户要回答的是「让它动这个程序吗」，这一次的参数
+    // （窗口号、坐标）不说明问题；批准管的是这个程序在这条对话里的所有动作
+    if (request.scope) {
+      return {
+        toolCallId: request.toolCallId,
+        actionType: 'other',
+        typeLabel: t('assistant.sensitiveAction.types.computer'),
+        destructive: false,
+        description: t('assistant.sensitiveAction.computer.app', { label: request.scope.label }),
+        ...(request.scope.recipient
+          ? {
+              // 卡片只有一块详情时不显示键名，整句写进值里，否则只剩一个服务商名
+              details: {
+                sendTo: t('assistant.sensitiveAction.computer.sendTo', {
+                  recipient: request.scope.recipient
+                })
+              }
+            }
+          : {}),
+        allowAlways: request.allowAlways,
+        allowForever: request.allowAlways && request.allowForever === true
+      }
+    }
+
     const browser = request.namespace === 'browser'
     const action = browser ? '' : describeTool(request.toolName, request.args)
     return {
@@ -146,6 +172,7 @@ export function useApprovalDisplay(): ApprovalDisplay {
         : request.risk === 'destructive'
           ? t('assistant.sensitiveAction.types.destructive')
           : t('assistant.sensitiveAction.types.mutating'),
+      destructive: !browser && request.risk === 'destructive',
       description: browser
         ? describeBrowserAction(request.toolName, request.args)
         : request.risk === 'destructive'

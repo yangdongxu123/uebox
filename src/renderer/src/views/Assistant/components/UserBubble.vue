@@ -56,6 +56,7 @@
           <div v-if="textContent" class="message-text">
             <span v-if="commandMode" class="command-mode">
               <PhTarget v-if="commandMode.name === 'goal'" aria-hidden="true" />
+              <PhClipboardText v-else-if="commandMode.name === 'pm'" aria-hidden="true" />
               <PhUsersThree v-else aria-hidden="true" />
               {{ t(`assistant.composer.${commandMode.name}Mode`) }}
             </span>
@@ -65,8 +66,26 @@
         <!-- 工具栏 -->
         <div class="tools">
           <PhCheck v-if="isCopied" class="tool copied" />
-          <PhCopy v-else class="tool" @click="handleCopy" />
-          <PhPencilSimple class="tool" @click="startEdit" />
+          <AppTooltip v-else :title="t('assistant.chat.copy')">
+            <AppButton
+              variant="text"
+              class="tool tool-button"
+              :aria-label="t('assistant.chat.copy')"
+              @click="handleCopy"
+            >
+              <PhCopy aria-hidden="true" />
+            </AppButton>
+          </AppTooltip>
+          <AppTooltip :title="t('assistant.chat.editMessage')">
+            <AppButton
+              variant="text"
+              class="tool tool-button"
+              :aria-label="t('assistant.chat.editMessage')"
+              @click="startEdit"
+            >
+              <PhPencilSimple aria-hidden="true" />
+            </AppButton>
+          </AppTooltip>
         </div>
       </template>
     </div>
@@ -75,6 +94,7 @@
 
 <script setup lang="ts">
 import AppButton from '@renderer/components/AppButton.vue'
+import AppTooltip from '@renderer/components/AppTooltip.vue'
 import { computed, ref, nextTick } from 'vue'
 import type {
   ChatMessageContent,
@@ -85,8 +105,15 @@ import type {
 import { useI18n } from 'vue-i18n'
 import { openImageViewer } from '@renderer/services/imageViewer'
 import AttachmentCard from './AttachmentCard.vue'
-import { PhCheck, PhCopy, PhPencilSimple, PhTarget, PhUsersThree } from '@phosphor-icons/vue'
-import { parseGoalCommandDraft, parseTeamCommandDraft } from './slashCommands'
+import {
+  PhCheck,
+  PhClipboardText,
+  PhCopy,
+  PhPencilSimple,
+  PhTarget,
+  PhUsersThree
+} from '@phosphor-icons/vue'
+import { parseGoalCommandDraft, parsePmCommandDraft, parseTeamCommandDraft } from './slashCommands'
 
 const { t } = useI18n()
 
@@ -110,7 +137,13 @@ const emit = defineEmits<{
   (e: 'copy', payload: { id: string; content: string }): void
   (
     e: 'confirm-edit',
-    payload: { id: string; newContent: string; originalContent: ChatMessageContent }
+    payload: {
+      id: string
+      newContent: string
+      originalContent: ChatMessageContent
+      /** 用户在确认框里取消时调用：回到编辑态，改好的文字原样放回去 */
+      reopen?: () => void
+    }
   ): void
 }>()
 
@@ -146,6 +179,8 @@ const commandMode = computed(() => {
   if (goal?.trim()) return { name: 'goal', text: goal }
   const team = parseTeamCommandDraft(textContent.value)
   if (team?.trim()) return { name: 'team', text: team }
+  const pm = parsePmCommandDraft(textContent.value)
+  if (pm?.trim()) return { name: 'pm', text: pm }
   return null
 })
 
@@ -199,9 +234,13 @@ function handleCopy(): void {
  * 开始编辑
  */
 function startEdit(): void {
-  editingContent.value = textContent.value
+  openEditor(textContent.value)
+}
+
+/** 进入编辑态并把焦点放进编辑框，光标在末尾 */
+function openEditor(text: string): void {
+  editingContent.value = text
   isEditing.value = true
-  // 聚焦到输入框
   nextTick(() => {
     if (editTextareaRef.value) {
       editTextareaRef.value.focus()
@@ -232,15 +271,17 @@ function confirmEdit(): void {
     return
   }
 
+  // 先收起编辑态再交出去：父组件可能同步调 reopen（没选模型被拦下），
+  // 收起放在后面会把刚重开的编辑态和文字一起清掉
+  isEditing.value = false
+  editingContent.value = ''
+
   emit('confirm-edit', {
     id: props.id,
     newContent,
-    originalContent: props.content
+    originalContent: props.content,
+    reopen: () => openEditor(newContent)
   })
-
-  // 重置编辑状态
-  isEditing.value = false
-  editingContent.value = ''
 }
 
 /**
@@ -399,6 +440,11 @@ function handleKeydown(e: KeyboardEvent): void {
   pointer-events: auto;
 }
 
+.bubble-container:focus-within .tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .tool {
   font-size: 14px;
   cursor: pointer;
@@ -410,6 +456,13 @@ function handleKeydown(e: KeyboardEvent): void {
   &.copied {
     color: var(--color-success-text);
   }
+}
+
+.tool-button {
+  padding: 0;
+  min-width: 0;
+  height: auto;
+  line-height: 1;
 }
 
 // 编辑模式样式

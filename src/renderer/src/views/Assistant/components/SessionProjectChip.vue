@@ -5,14 +5,15 @@ import AppMenuDivider from '@renderer/components/AppMenuDivider.vue'
 import AppMenuItem from '@renderer/components/AppMenuItem.vue'
 import AppMenuItemGroup from '@renderer/components/AppMenuItemGroup.vue'
 import AppTooltip from '@renderer/components/AppTooltip.vue'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useConnectedProjects } from '@renderer/composables/useBridgeStatus'
-import { PhCaretDown, PhFolder, PhFolderOpen } from '@phosphor-icons/vue'
+import { PhCaretDown, PhCheck, PhFolder, PhFolderOpen } from '@phosphor-icons/vue'
 import { useI18n } from 'vue-i18n'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
 import { useChatSidebarStore } from '@renderer/store/modules/chatSidebarStore'
 import {
   collectKnownProjects,
+  libraryProjectRefs,
   listProjectChoices,
   projectPathKey,
   type ConnectedProjectRef,
@@ -111,15 +112,54 @@ const engineVersion = computed<string>(
   () => matchedConnected.value?.engineVersion || sessionProject.value?.engineVersion || ''
 )
 
+/**
+ * 项目库里登记过的项目。每次展开下拉时重读一遍：刚在项目库里新建的项目要能马上选到。
+ * 读失败就当没有，其余候选照常显示。
+ */
+const libraryProjects = ref<ConnectedProjectRef[]>([])
+async function loadLibraryProjects(): Promise<void> {
+  try {
+    const res = await window.api.database.project.getAll()
+    if (res?.success) libraryProjects.value = libraryProjectRefs(res.data || [])
+  } catch {
+    // 下拉里少几项不影响已有的候选
+  }
+}
+
 /** 已连着编辑器的工程排最前 —— 多数时候要选的就是它；同名工程按路径各占一行 */
 const projectOptions = computed<ProjectChoice[]>(() =>
   listProjectChoices(
-    collectKnownProjects(chatStore.displayableSessions, sidebarStore.manualProjects),
+    collectKnownProjects(chatStore.displayableSessions, [
+      ...sidebarStore.manualProjects,
+      ...libraryProjects.value
+    ]),
     connectedProjects.value
   )
 )
 
+/** 下拉里对应当前归属的那一项。认法同 matchedConnected：有路径只认路径 */
+const currentOptionKey = computed<string>(() => {
+  const project = sessionProject.value
+  if (!project?.projectName) return ''
+  const path = projectPathKey(project.projectPath)
+  const name = project.projectName.trim().toLowerCase()
+  const match = projectOptions.value.find((option) =>
+    path
+      ? projectPathKey(option.project.projectPath) === path
+      : option.project.projectName.trim().toLowerCase() === name
+  )
+  return match?.key ?? ''
+})
+
+/** 下拉开着时不显示提示气泡，不然它正好盖住下拉的第一项 */
+const dropdownOpen = ref(false)
+watch(dropdownOpen, (open) => {
+  if (open) void loadLibraryProjects()
+})
+void loadLibraryProjects()
+
 const tooltip = computed<string>(() => {
+  if (dropdownOpen.value) return ''
   if (!projectName.value) return t('assistantTopNav.sessionProject.none')
 
   const parts = [projectName.value]
@@ -154,7 +194,12 @@ function clearProject(): void {
 </script>
 
 <template>
-  <AppDropdown v-if="props.chatSid" :trigger="['click']" :placement="props.placement">
+  <AppDropdown
+    v-if="props.chatSid"
+    v-model:open="dropdownOpen"
+    :trigger="['click']"
+    :placement="props.placement"
+  >
     <AppTooltip placement="bottom" :title="tooltip">
       <span
         class="session-project-chip"
@@ -173,7 +218,7 @@ function clearProject(): void {
     </AppTooltip>
 
     <template #overlay>
-      <AppMenu>
+      <AppMenu :selected-keys="currentOptionKey ? [currentOptionKey] : []">
         <AppMenuItemGroup :title="t('assistantTopNav.sessionProject.pick')">
           <AppMenuItem
             v-for="option in projectOptions"
@@ -186,6 +231,11 @@ function clearProject(): void {
               <template v-if="option.connected"> · {{ t('chatSidebar.connected') }} </template>
             </span>
             <span v-if="option.detail" class="option-detail">{{ option.detail }}</span>
+            <PhCheck
+              v-if="option.key === currentOptionKey"
+              class="option-check"
+              :aria-label="t('assistantTopNav.sessionProject.current')"
+            />
           </AppMenuItem>
           <AppMenuItem v-if="projectOptions.length === 0" disabled>
             {{ t('assistantTopNav.noConnectedProjects') }}
@@ -246,6 +296,12 @@ function clearProject(): void {
   text-overflow: ellipsis;
   // 没有 min-width:0 的话，flex 项不肯缩到内容以下，省略号根本不会出现
   min-width: 0;
+}
+
+.option-check {
+  margin-left: var(--space-2);
+  vertical-align: middle;
+  color: var(--color-accent-text);
 }
 
 .option-detail {

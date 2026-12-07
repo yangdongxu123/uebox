@@ -11,7 +11,12 @@
     @contextmenu="handleContextMenu"
   >
     <div class="messages-container">
-      <div v-for="m in reversedMessages" :key="m.id" class="message-item-flipper">
+      <div
+        v-for="m in reversedMessages"
+        :key="m.id"
+        class="message-item-flipper"
+        :data-message-id="m.id"
+      >
         <div class="message-wrapper">
           <AIBubble
             v-if="m.role === 'assistant'"
@@ -28,6 +33,7 @@
             :agent-process="m.agentProcess"
             :thinking="m.thinking"
             :start-time="m.startTime"
+            :completed-at="m.completedAt"
             :citations="m.citations"
             :response-metadata="m.responseMetadata"
             @retry="handleRetry"
@@ -107,6 +113,7 @@ export interface ChatMessage {
   actionButtons?: Array<{ label: string; action: string; data?: any }> // 操作按钮
   agentProcess?: AgentProcessItem[] // Agent 思考过程
   thinking?: string // 思考过程内容
+  completedAt?: number
   startTime?: number // 消息开始时间（用于计算duration）
   citations?: Array<{
     id: string
@@ -142,7 +149,13 @@ const emit = defineEmits<{
   (e: 'user-copy', payload: { id: string; content: string }): void
   (
     e: 'user-confirm-edit',
-    payload: { id: string; newContent: string; originalContent: ChatMessageContent }
+    payload: {
+      id: string
+      newContent: string
+      originalContent: ChatMessageContent
+      /** 用户在确认框里取消时调用：回到编辑态，改好的文字原样放回去 */
+      reopen?: () => void
+    }
   ): void
   (e: 'source-click', source: any): void
   (e: 'user-scrolled-away', isAway: boolean): void
@@ -276,6 +289,7 @@ function handleUserConfirmEdit(payload: {
   id: string
   newContent: string
   originalContent: ChatMessageContent
+  reopen?: () => void
 }): void {
   emit('user-confirm-edit', payload)
 }
@@ -433,9 +447,26 @@ function handleContextMenu(event: MouseEvent): void {
   })
 }
 
+/** 滚到某条消息并闪一下，给全局搜索跳转用。找不到返回 false */
+function scrollToMessage(messageId: string): boolean {
+  const scroller = scrollerRef.value
+  if (!scroller) return false
+  const item = Array.from(scroller.querySelectorAll<HTMLElement>('[data-message-id]')).find(
+    (el) => el.dataset.messageId === messageId
+  )
+  if (!item) return false
+  userHasScrolledAway.value = true
+  item.scrollIntoView({ block: 'center' })
+  item.classList.remove('is-search-target')
+  void item.offsetWidth
+  item.classList.add('is-search-target')
+  return true
+}
+
 // 暴露方法给父组件
 defineExpose({
   scrollToBottom,
+  scrollToMessage,
   stopAutoScroll,
   isNearBottom,
   getScrollElement,
@@ -445,6 +476,22 @@ defineExpose({
 </script>
 
 <style scoped lang="less">
+.message-item-flipper.is-search-target {
+  border-radius: var(--radius-md);
+  animation: search-target-flash 1.6s ease-out;
+}
+
+@keyframes search-target-flash {
+  0%,
+  40% {
+    background: var(--color-warning-bg);
+  }
+
+  100% {
+    background: transparent;
+  }
+}
+
 .chat-log {
   width: 100%;
   height: 100%;

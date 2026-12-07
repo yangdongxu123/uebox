@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 
 import {
   createApprovalGate,
@@ -574,5 +574,159 @@ describe('createApprovalGate', () => {
       request: async () => 'approve'
     })
     expect(await run(callCtx())).toMatchObject({ block: true })
+  })
+})
+
+describe('按对象审批（approvalScope）', () => {
+  const scoped = (risk: ToolRisk, name: string): UnrealAgentTool<never> =>
+    ({
+      name,
+      unrealBox: {
+        namespace: 'computer',
+        risk,
+        approvalScope: async (args: unknown) => {
+          const app = (args as { app?: string }).app
+          return app ? { key: `computer:${app}`, label: app, recipient: 'Box Plan' } : undefined
+        }
+      }
+    }) as unknown as UnrealAgentTool<never>
+  const tools: Record<string, UnrealAgentTool<never>> = {
+    look: scoped('safe', 'look'),
+    click: scoped('mutating', 'click')
+  }
+
+  const gate = (
+    mode: ApprovalDeps['mode'],
+    verdict: ApprovalVerdict,
+    extra: Partial<ApprovalDeps> = {}
+  ): { run: ReturnType<typeof createApprovalGate>; request: ReturnType<typeof vi.fn> } => {
+    const request = vi.fn<ApprovalDeps['request']>(async () => verdict)
+    const run = createApprovalGate({
+      sessionId: 's',
+      mode,
+      lookup: (n) => tools[n],
+      request,
+      ...extra
+    })
+    return { run, request }
+  }
+
+  it('只读的看一眼也要先问：截图会发出去', async () => {
+    const { run, request } = gate('auto-edit', 'approve')
+    expect(await run(callCtx('look', { app: 'Blender' }))).toBeUndefined()
+    expect(request).toHaveBeenCalledTimes(1)
+    const req = request.mock.calls[0][0] as ApprovalRequest
+    expect(req.scope).toEqual({ key: 'computer:Blender', label: 'Blender', recipient: 'Box Plan' })
+    expect(req.allowAlways).toBe(true)
+  })
+
+  it('本对话内均允许：同一个程序的其他工具不再问，别的程序照问', async () => {
+    const { run, request } = gate('ask', 'always')
+    await run(callCtx('look', { app: 'Blender' }))
+    await run(callCtx('click', { app: 'Blender' }))
+    expect(request).toHaveBeenCalledTimes(1)
+    await run(callCtx('click', { app: 'Photoshop' }))
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it('只批这一次：下一次照问', async () => {
+    const { run, request } = gate('ask', 'approve')
+    await run(callCtx('click', { app: 'Blender' }))
+    await run(callCtx('click', { app: 'Blender' }))
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it('以后均允许连同接收方一起记，换了接收方重新问', async () => {
+    const names = new Set<string>()
+    const persistent = { has: (n: string) => names.has(n), add: (n: string) => void names.add(n) }
+    const { run } = gate('ask', 'forever', { persistent })
+    await run(callCtx('click', { app: 'Blender' }))
+    expect([...names]).toEqual(['computer:Blender@Box Plan'])
+  })
+
+  it('完全访问不问', async () => {
+    const { run, request } = gate('yolo', 'reject')
+    expect(await run(callCtx('click', { app: 'Blender' }))).toBeUndefined()
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('拒绝时说清是哪个程序', async () => {
+    const { run } = gate('ask', 'reject')
+    const result = await run(callCtx('click', { app: 'Blender' }))
+    expect(result?.block).toBe(true)
+    expect(result?.reason).toContain('Blender')
+  })
+
+  it('只读对话里会改东西的照样拦，不问', async () => {
+    const { run, request } = gate('ask', 'always', { isReadOnly: () => true })
+    expect((await run(callCtx('click', { app: 'Blender' })))?.block).toBe(true)
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('对象算不出来就按工具照常问', async () => {
+    const { run, request } = gate('auto-edit', 'approve')
+    expect(await run(callCtx('look', {}))).toBeUndefined()
+    expect(request).not.toHaveBeenCalled()
+    await run(callCtx('click', {}))
+    expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('hook 的审批意见', () => {
+  const gateWith = (
+    overrides: Partial<ApprovalDeps> = {}
+  ): {
+    gate: ReturnType<typeof createApprovalGate>
+    request: Mock<() => Promise<ApprovalVerdict>>
+  } => {
+    const request = vi.fn(async (): Promise<ApprovalVerdict> => 'approve')
+    const gate = createApprovalGate({
+      sessionId: 's',
+      mode: 'ask',
+      lookup: () => tool('destructive'),
+      request,
+      ...overrides
+    })
+    return { gate, request }
+  }
+
+  it('allow：每次问的档位下也不弹确认', async () => {
+    const { gate, request } = gateWith()
+    expect(await gate(callCtx(), undefined, { decision: 'allow' })).toBeUndefined()
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('allow 不让只读会话能写', async () => {
+    const { gate, request } = gateWith({ isReadOnly: () => true })
+    expect((await gate(callCtx(), undefined, { decision: 'allow' }))?.block).toBe(true)
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('ask：全部放行档也弹，且不给「本对话内都允许」', async () => {
+    const { gate, request } = gateWith({ mode: 'yolo' })
+    expect(await gate(callCtx(), undefined, { decision: 'ask' })).toBeUndefined()
+    expect(request).toHaveBeenCalledTimes(1)
+    const req = (request.mock.calls[0] as unknown as [ApprovalRequest])[0]
+    expect(req.allowAlways).toBe(false)
+    expect(req.allowForever).toBe(false)
+  })
+
+  it('ask：记过「本对话内都允许」的工具也照问', async () => {
+    const { gate, request } = gateWith({ alwaysAllowed: new Set(['t']) })
+    await gate(callCtx(), undefined, { decision: 'ask' })
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('ask：没有人能确认时拦下，原因带上 hook 的理由', async () => {
+    const { gate, request } = gateWith({ canAsk: false })
+    const result = await gate(callCtx(), undefined, { decision: 'ask', reason: '动 Config 要问' })
+    expect(result?.block).toBe(true)
+    expect(result?.reason).toContain('动 Config 要问')
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('ask 被用户拒绝就拦下', async () => {
+    const { gate } = gateWith({ request: vi.fn(async (): Promise<ApprovalVerdict> => 'reject') })
+    expect((await gate(callCtx(), undefined, { decision: 'ask' }))?.block).toBe(true)
   })
 })

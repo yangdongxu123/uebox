@@ -1,9 +1,8 @@
 <template>
   <div class="asset-details-panel">
     <div class="panel-header">
-      <span class="title">{{
-        asset?.assetName || folder?.name || $t('assetLib.details.title')
-      }}</span>
+      <!-- 有资产或文件夹时名字在正文大标题里，这里只留关闭按钮 -->
+      <span v-if="!asset && !folder" class="title">{{ $t('assetLib.details.title') }}</span>
       <AppButton
         variant="text"
         size="small"
@@ -622,7 +621,9 @@
             </div>
           </div>
         </div>
-        <h1 class="file-name">{{ folder.name }}</h1>
+        <h1 class="file-name">
+          {{ displayFolderName(folder.name, $t('assetLib.fileList.rootFolder')) }}
+        </h1>
       </div>
 
       <!-- 统计信息卡片 -->
@@ -647,7 +648,7 @@
         <div class="meta-grid-container">
           <div class="meta-row">
             <label class="meta-label">{{ $t('assetLib.details.path') }}</label>
-            <div class="meta-value path-value" :title="folder.path">{{ folder.path }}</div>
+            <div class="meta-value path-value" :title="folderPathText">{{ folderPathText }}</div>
           </div>
           <div class="meta-row">
             <label class="meta-label">{{ $t('assetLib.details.modified') }}</label>
@@ -715,7 +716,6 @@
       <div class="empty-state-content">
         <PhCursorClick class="empty-icon" />
         <div class="empty-text">{{ $t('assetLib.details.selectPrompt') }}</div>
-        <div class="empty-desc">{{ $t('assetLib.details.selectPromptDesc') }}</div>
       </div>
     </div>
 
@@ -778,6 +778,7 @@ import AppModal from '@renderer/components/AppModal.vue'
 import AppTooltip from '@renderer/components/AppTooltip.vue'
 import AppButton from '@renderer/components/AppButton.vue'
 import AppTag from '@renderer/components/AppTag.vue'
+import { displayFolderName, displayFolderPath } from '../utils/folderDisplayName'
 import { ref, watch, computed, inject, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -854,6 +855,9 @@ const emit = defineEmits(['close', 'updatePoster', 'folder-updated', 'locate-in-
 
 const { t } = useI18n()
 const router = useRouter()
+const folderPathText = computed(() =>
+  displayFolderPath(props.folder?.path, t('assetLib.fileList.rootFolder'))
+)
 const selectedAsset = inject('selectedAsset', null) as any
 const showEditIcon = ref(false)
 const isDragOver = ref(false)
@@ -2885,6 +2889,10 @@ const handleOpenDependencyGraph = () => {
   padding: 0 12px 0 16px;
   background: var(--color-bg-page);
   border-bottom: 1px solid var(--color-border-subtle);
+
+  .close-btn {
+    margin-left: auto;
+  }
 }
 
 .title {

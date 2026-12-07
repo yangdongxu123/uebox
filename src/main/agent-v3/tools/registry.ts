@@ -27,6 +27,8 @@ import { aigcTools } from './aigc'
 import { taskVideoTools } from './builtin/taskVideo'
 import { engineTools } from './builtin/engines'
 import { projectPackageTools } from './builtin/projectPackage'
+import { createRecordGameplayTool } from './builtin/recordGameplay'
+import { createBoxPlanTool } from './builtin/boxPlan'
 import { createProjectUpdatePluginTool } from './adapted/project/updatePlugin'
 import { createWebTools } from './builtin/web'
 import { createLocalFileTools } from './builtin/localFiles'
@@ -44,7 +46,7 @@ import { createOrganizeProjectsTool } from './adapted/project/organizeProjects'
 import { createLocalWriteTools, createShellTool } from './builtin/localShell'
 import { mcpTools } from './builtin/mcpConnect'
 import { createBrowserTools } from './builtin/browser'
-import { isDefaultResidentTool } from './builtin/toolSearch'
+import { BASIC_TOOL_NAMES, isDefaultResidentTool } from './builtin/toolSearch'
 import { estimateTokens } from '../../../shared/tokenBudget'
 import { formatSkillLint, isSkillFile, lintSkillFile } from '../capabilities/skillLint'
 import type { WebContents } from 'electron'
@@ -68,6 +70,7 @@ import { editorKeyActive, withEditorKey } from '../core/team/editorKey'
 import {
   ASK_USER_TOOL_NAME,
   BROWSER_TOOL_NAMES,
+  COMPUTER_TOOL_NAMES,
   SET_SESSION_PROJECT_RISK,
   SET_SESSION_PROJECT_TOOL_NAME,
   rewriteCrossReferences
@@ -172,6 +175,8 @@ export function allToolNames(): Set<string> {
   // 但名字必须在这里 —— 否则写了浏览器步骤的 skill 会被体检误报成
   // 「引用了不存在的工具」
   for (const name of BROWSER_TOOL_NAMES) names.add(name)
+  // 操作电脑同理（见 `builtin/computer.ts`）
+  for (const name of COMPUTER_TOOL_NAMES) names.add(name)
   // 反问用户同理：在 `resolveTools` 里现造，不进 `buildAllTools()`
   names.add(ASK_USER_TOOL_NAME)
   // 换对话归属同理。系统提示词和 `open_project` 的返回里都写着让模型调它，
@@ -1283,6 +1288,10 @@ export function listToolRisks(): Record<string, ToolRisk> {
   for (const tool of projectPackageTools()) {
     table[tool.name] = tool.unrealBox.risk
   }
+  const boxPlan = createBoxPlanTool()
+  table[boxPlan.name] = boxPlan.unrealBox.risk
+  const recordGameplay = createRecordGameplayTool()
+  table[recordGameplay.name] = recordGameplay.unrealBox.risk
   // 装 / 更新插件会关掉再重开编辑器，同样不在 REGISTRATIONS 里
   const updatePlugin = createProjectUpdatePluginTool()
   table[updatePlugin.name] = updatePlugin.unrealBox.risk
@@ -1338,6 +1347,8 @@ export interface ToolCatalogEntry {
   risk: ToolRisk
   /** 没人动过设置时，工具搜索模式下它是不是常驻 */
   defaultResident: boolean
+  /** 基本功工具：两种模式下都在清单里，设置页锁在打开位置。见 `BASIC_TOOL_NAMES` */
+  alwaysOn: boolean
   /**
    * 这一条塞进每次请求要花多少 token（名字 + 说明 + 参数表）。
    *
@@ -1358,6 +1369,7 @@ export function listToolCatalog(deps: BuildToolsDeps = {}): ToolCatalogEntry[] {
       description: tool.description,
       risk: tool.unrealBox.risk,
       defaultResident: isDefaultResidentTool(tool),
+      alwaysOn: BASIC_TOOL_NAMES.has(tool.name),
       tokens: estimateTokens(
         JSON.stringify({
           name: tool.name,
@@ -1454,6 +1466,10 @@ export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>
     ...engineTools,
     // 打包成可执行文件、拿打包版冒烟。不依赖编辑器，所以不在 ue.* 下（断开引擎时也能用）
     ...projectPackageTools(),
+    // 录玩法视频：录打包版窗口或 PIE 窗口，不依赖编辑器连接
+    createRecordGameplayTool() as unknown as UnrealAgentTool<never>,
+    // 对话里替用户连接 Box Plan、导入模型。登录和「允许」仍由用户在浏览器里点
+    createBoxPlanTool() as unknown as UnrealAgentTool<never>,
     // 装 / 更新工程里的插件。插件太旧或没装上时引擎正连不上，所以同样不在 ue.* 下
     createProjectUpdatePluginTool() as unknown as UnrealAgentTool<never>,
     // 会话体检。命名空间在 `ue.system` 下，但它**不依赖引擎连接** ——

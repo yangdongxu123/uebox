@@ -98,6 +98,7 @@
             v-else-if="block.kind === 'question'"
             :question="block.question"
             @answer="(action, answers) => onQuestionAnswer(block.question, action, answers)"
+            @hold="onQuestionHold(block.question)"
           />
           <MarkdownRenderer
             v-else
@@ -170,7 +171,7 @@
               <span class="response-metadata-chip-source">
                 {{ getSkillSourceLabel(skill.source) }}
               </span>
-              <span class="response-metadata-chip-name">{{ skill.name }}</span>
+              <span class="response-metadata-chip-name">{{ getSkillName(skill) }}</span>
             </span>
             <span v-if="skill.directory" class="response-metadata-chip-path">
               {{ skill.directory }}
@@ -518,15 +519,40 @@
       :class="[status, toolsMode === 'hover' && status === 'done' ? 'hover-done' : '']"
     >
       <PhCheck v-if="status === 'done' && isCopied" class="tool copied" />
-      <PhCopy v-else-if="status === 'done'" class="tool" @click="emitCopy" />
-      <PhArrowClockwise v-if="status === 'done'" class="tool" @click="emitRetry" />
+      <AppTooltip v-else-if="status === 'done'" :title="t('assistant.chat.copy')">
+        <AppButton
+          variant="text"
+          class="tool tool-button"
+          :aria-label="t('assistant.chat.copy')"
+          @click="emitCopy"
+        >
+          <PhCopy aria-hidden="true" />
+        </AppButton>
+      </AppTooltip>
+      <AppTooltip v-if="status === 'done'" :title="t('assistant.chat.regenerate')">
+        <AppButton
+          variant="text"
+          class="tool tool-button"
+          :aria-label="t('assistant.chat.regenerate')"
+          @click="emitRetry"
+        >
+          <PhArrowClockwise aria-hidden="true" />
+        </AppButton>
+      </AppTooltip>
       <AppTooltip v-if="status === 'done'" :title="t('assistant.branch.tooltip')">
-        <PhGitBranch class="tool" @click="emitBranch" />
+        <AppButton
+          variant="text"
+          class="tool tool-button"
+          :aria-label="t('assistant.branch.tooltip')"
+          @click="emitBranch"
+        >
+          <PhGitBranch aria-hidden="true" />
+        </AppButton>
       </AppTooltip>
       <AppTooltip v-if="status === 'done'" :title="readAloud.label.value">
         <AppButton
           variant="text"
-          class="tool read-aloud-tool"
+          class="tool tool-button read-aloud-tool"
           :aria-label="readAloud.label.value"
           :aria-pressed="readAloud.active.value"
           :class="{ 'read-aloud-active': readAloud.active.value }"
@@ -536,6 +562,13 @@
           <PhSpeakerHigh v-else />
         </AppButton>
       </AppTooltip>
+      <time
+        v-if="status === 'done' && completionTime"
+        class="token-usage completion-time"
+        :datetime="completionTime.iso"
+        :title="t('assistant.chat.replyCompletedAt', { time: completionTime.label })"
+        >{{ completionTime.label }}</time
+      >
       <!-- 本轮用时：用户发出到回复完成 -->
       <span v-if="status === 'done' && turnDurationLabel" class="token-usage">
         {{ turnDurationLabel }}
@@ -609,7 +642,7 @@ import AppButton from '@renderer/components/AppButton.vue'
 import { useReadAloud } from '../composables/useReadAloud'
 import { useFileReview } from '../composables/useFileReview'
 import {
-  readFileChange,
+  fileChangesInResult,
   mergeFileChanges,
   fileDiff,
   type FileChange
@@ -664,12 +697,16 @@ import {
 import { useConnectedProjects } from '@renderer/composables/useBridgeStatus'
 import { confirmDialog } from '@renderer/utils/dialog'
 import { REVIEW_FIX_ACTION, reviewFindingText, SELF_CHECK_ACTION } from '../composables/selfCheck'
-import { AGENT_RESUME_ACTION } from '../composables/agentHandlerShared'
+import { AGENT_RESUME_ACTION, OPEN_MODEL_SETTINGS_ACTION } from '../composables/agentHandlerShared'
 import { isCreatorPlanAction, runCreatorPlanAction } from '../composables/creatorPlanChatError'
 import { routerKey } from 'vue-router'
 import type { AgentReviewFinding } from '@core/shared/agentReview'
 import type { AgentQuestionItem } from '@core/shared/agentQuestion'
-import { answerAgentQuestion, cancelUserSteer } from '../composables/agentEventDispatcher'
+import {
+  answerAgentQuestion,
+  cancelUserSteer,
+  holdAgentQuestion
+} from '../composables/agentEventDispatcher'
 import { agentV3API } from '@renderer/api/agentV3'
 import { basenameOf, shortDirOf, useFilePathMenu } from '@renderer/composables/useFilePathMenu'
 import {
@@ -686,6 +723,7 @@ import { useRunFold } from '../composables/useRunFold'
 import { message } from '@renderer/utils/messageManager'
 import { finalReplyText } from '../composables/finalReplyText'
 import { isTypingPlaceholder } from '@renderer/utils/typingPlaceholder'
+import { skillDisplayName } from '@renderer/utils/skillDescription'
 import { hasTurnUsage } from '@core/shared/agentUsage'
 import {
   formatExactTokenCount,
@@ -694,7 +732,7 @@ import {
 } from '../composables/tokenUsageFormat'
 import { formatDuration } from '@renderer/views/System/Preferences/panels/Usage/usageStats'
 
-const { t } = useI18n()
+const { t, te, locale } = useI18n()
 
 /**
  * 工具调用结果接口
@@ -741,6 +779,7 @@ const props = defineProps<{
   toolResults?: ToolResult[] // 工具调用结果
   agentProcess?: AgentProcessItem[] // Agent 思考过程
   thinking?: string // 思考过程内容
+  completedAt?: number
   startTime?: number // 消息开始时间（用于计算duration）
   citations?: Array<{
     id: string
@@ -847,6 +886,10 @@ function onQuestionAnswer(
     return
   }
   answerAgentQuestion(question.sessionId, question.toolCallId, action, answers)
+}
+
+function onQuestionHold(question: AgentQuestionItem): void {
+  if (question.sessionId) holdAgentQuestion(question.sessionId, question.toolCallId)
 }
 
 /**
@@ -968,6 +1011,10 @@ function emitAction(button: MessageActionButton): void {
   }
   // Box Plan 的错误提示（管理订阅、去重新连接）在这里就地处理，
   // 不冒到页面：气泡放在哪个宿主里都能用，不用每个宿主各接一遍
+  if (button.action === OPEN_MODEL_SETTINGS_ACTION) {
+    void router?.push({ path: '/preferences', query: { tab: 'models' } })
+    return
+  }
   if (isCreatorPlanAction(button.action)) {
     void runCreatorPlanAction(button.action, () =>
       router?.push({ path: '/preferences', query: { tab: 'models' } })
@@ -993,6 +1040,11 @@ function resumeReason(button: MessageActionButton): string {
   return typeof reason === 'string' && reason.trim()
     ? reason
     : t('assistant.agentMode.resumeReasonUnknown')
+}
+
+function getSkillName(skill: { name: string; source?: 'project' | 'user' | 'builtin' }): string {
+  if (skill.source !== 'builtin') return skill.name
+  return skillDisplayName({ name: skill.name, description: '', source: 'builtin' }, te, t)
 }
 
 function getSkillSourceLabel(source?: 'project' | 'user' | 'builtin'): string {
@@ -1307,6 +1359,25 @@ function emitSourceClick(source: any): void {
 }
 
 // ==================== 本轮用时 ====================
+const completionTime = computed(() => {
+  const duration = props.responseMetadata?.durationMs
+  const timestamp =
+    props.completedAt ??
+    (props.startTime !== undefined && duration !== undefined
+      ? props.startTime + duration
+      : undefined)
+  if (timestamp === undefined) return
+  const date = new Date(timestamp)
+  if (!Number.isFinite(date.getTime())) return
+  const day = date.toLocaleDateString(locale.value, { month: 'long', day: 'numeric' })
+  const time = date.toLocaleTimeString(locale.value, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  })
+  return { iso: date.toISOString(), label: `${day} ${time}` }
+})
+
 const turnDurationLabel = computed(() => {
   const ms = props.responseMetadata?.durationMs
   return ms === undefined ? '' : formatDuration(ms)
@@ -1379,8 +1450,9 @@ const fileGroups = computed(() => changeGroups.value.filter((group) => group.loc
 const fileDiffs = computed(() => {
   const changes: FileChange[] = []
   for (const item of props.agentProcess ?? []) {
-    if (item.type !== 'tool-result' || item.data?.isError) continue
-    let result = item.data?.result
+    if (item.type !== 'tool-result') continue
+    // 失败的 task：result 是错误文本，子任务写下的清单在 changes 上
+    let result = item.data?.changes ? { changes: item.data.changes } : item.data?.result
     if (typeof result === 'string') {
       try {
         result = JSON.parse(result)
@@ -1388,8 +1460,7 @@ const fileDiffs = computed(() => {
         continue
       }
     }
-    const change = readFileChange((result as { fileChange?: unknown } | undefined)?.fileChange)
-    if (change) changes.push(change)
+    changes.push(...fileChangesInResult(result, item.data?.toolName, item.data?.isError === true))
   }
   return mergeFileChanges(changes)
 })
@@ -2144,7 +2215,7 @@ function toggleChanges(): void {
   color: var(--color-text-primary);
 }
 
-.read-aloud-tool {
+.tool-button {
   padding: 0;
   min-width: 0;
   height: auto;
@@ -2290,13 +2361,14 @@ function toggleChanges(): void {
   }
 }
 
-.tools.hover-done {
+.tools.hover-done > :not(.completion-time) {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease;
 }
 
-.ai-bubble:hover .tools.hover-done {
+.ai-bubble:hover .tools.hover-done > :not(.completion-time),
+.ai-bubble:focus-within .tools.hover-done > :not(.completion-time) {
   opacity: 1;
   pointer-events: auto;
 }
@@ -2312,7 +2384,7 @@ function toggleChanges(): void {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #cfcfd6;
+  background: var(--color-text-muted);
   animation: loading-pulse 1.4s infinite ease-in-out;
 }
 

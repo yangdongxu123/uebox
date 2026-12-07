@@ -404,22 +404,24 @@ onActivated(() => {
         <!-- 岛屿 B: 次要操作。导入分享码只有云端才有意义，社区版整块不渲染 -->
 
         <!-- 岛屿 C: 核心操作 -->
-        <button class="btn-primary-create" @click="handleCreateNotebook">
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <line x1="5" y1="12" x2="19" y2="12"></line>
-          </svg>
-          <span>{{ t('notebook.list.createNotebook') }}</span>
-        </button>
+        <AppButton variant="primary" @click="handleCreateNotebook">
+          <template #icon>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </template>
+          {{ t('notebook.list.createNotebook') }}
+        </AppButton>
       </div>
     </div>
 
@@ -511,7 +513,7 @@ onActivated(() => {
               <div v-else class="item-icon-tiny" :style="getCoverStyle(item)">
                 <PhFileText
                   v-if="!item.coverImage"
-                  style="font-size: 12px; color: rgba(255, 255, 255, 0.7)"
+                  style="font-size: 12px; color: var(--color-text-muted)"
                 />
               </div>
               <span class="item-title-text">{{ item.title }} </span>

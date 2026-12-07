@@ -56,6 +56,7 @@ import {
   type McpServerFormValue
 } from '@renderer/api/mcp'
 import { startAgentChat } from '@renderer/views/Assistant/composables/handOffToAgent'
+import CapabilityIdle from '../CapabilityIdle.vue'
 import AppSwitch from '@renderer/components/AppSwitch.vue'
 
 const { t } = useI18n()
@@ -1063,6 +1064,28 @@ async function toggleHost(): Promise<void> {
  * 明确二次确认：一按下去，所有已经配好这个服务的外部客户端立刻连不上，
  * 得挨个重新粘配置。用户想要的场景是「令牌泄露了」，不该手滑触发。
  */
+const installing = ref<'' | 'claude-code' | 'codex'>('')
+
+async function installClient(client: 'claude-code' | 'codex'): Promise<void> {
+  if (installing.value) return
+  installing.value = client
+  try {
+    const result = await mcpServerAPI.installClient(client)
+    if (result.status) applyHost(result.status)
+    if (result.success) {
+      message.success(
+        t(client === 'codex' ? 'mcp.server.installedCodex' : 'mcp.server.installedClaudeCode', {
+          path: result.path
+        })
+      )
+    } else {
+      message.error(t('mcp.server.installFailed', { error: result.error ?? '' }))
+    }
+  } finally {
+    installing.value = ''
+  }
+}
+
 async function rotateToken(): Promise<void> {
   if (hostBusy.value) return
   if (!window.confirm(t('mcp.server.rotateConfirm'))) return
@@ -1144,11 +1167,16 @@ async function revealConfig(): Promise<void> {
   }
 }
 
+async function refreshIdleStatuses(): Promise<void> {
+  statuses.value = (await mcpClientAPI.getSettings()).statuses
+}
+
 onMounted(load)
 </script>
 
 <template>
   <div class="settings-content">
+    <CapabilityIdle kind="mcp" @changed="refreshIdleStatuses" />
     <!-- ── 接入第三方 server ─────────────────────────────────── -->
     <!--
       这里不重复标题：页面 Header 已经写着「接入外部 MCP 服务」和同一句描述，
@@ -1424,7 +1452,6 @@ onMounted(load)
                 胶囊那个类在这一页是「连上了没有」的专用词汇，借过来用会让
                 「没找到 Blender」和一条 server 的连接状态长得一样。
               -->
-                <span v-else class="section-note">{{ t('mcp.blenderSetup.noBlender') }}</span>
                 <!--
                 自动探测只认标准安装位置。没有这个按钮的话，便携版和装在
                 别处的用户看到的是一个永远点不了的按钮，没有任何出路。
@@ -1867,6 +1894,16 @@ onMounted(load)
                 <AppButton variant="primary" size="medium" @click="copy('config')">
                   {{ copied === 'config' ? t('mcp.server.copied') : t('mcp.server.copyConfig') }}
                 </AppButton>
+                <button
+                  class="link"
+                  :disabled="installing !== ''"
+                  @click="installClient('claude-code')"
+                >
+                  {{ t('mcp.server.installClaudeCode') }}
+                </button>
+                <button class="link" :disabled="installing !== ''" @click="installClient('codex')">
+                  {{ t('mcp.server.installCodex') }}
+                </button>
                 <button class="link" @click="copy('token')">
                   {{ copied === 'token' ? t('mcp.server.copied') : t('mcp.server.copyToken') }}
                 </button>

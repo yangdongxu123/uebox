@@ -39,6 +39,7 @@ export default {
   },
   // 侧边栏工具定制：常驻名单与「更多」分组
   sidebarTools: {
+    title: '侧边栏',
     more: '更多',
     customize: '自定义',
     done: '完成',
@@ -46,15 +47,24 @@ export default {
   },
   // 侧边栏「AI 对话」列表：按 UE 工程分组、置顶、纯对话
   chatSidebar: {
+    search: {
+      title: '搜索对话',
+      placeholder: '搜索所有对话内容',
+      empty: '没有找到相关对话',
+      failed: '搜索失败',
+      hitCount: '共 {count} 处'
+    },
     pinned: '置顶',
     projects: '项目',
     archive: '归档对话',
     unarchive: '取消归档',
+    archivedToast: '已归档',
+    undo: '撤销',
     newChat: '新对话',
     projectSessionCount: '{count} 个对话',
-    newChatInProject: '在此工程下新建对话',
+    newChatInProject: '在此项目下新建对话',
     unassigned: '对话',
-    unassignedHint: '没有关联 UE 工程的对话',
+    unassignedHint: '没有关联 UE 项目的对话',
     connected: '已连接',
     taskDone: '任务已完成，未查看',
     running: '正在运行',
@@ -66,7 +76,7 @@ export default {
       '从侧边栏移除「{name}」？其中的 {count} 条对话不会被删除，将移至「对话」区。',
     renameProjectTitle: '重命名项目',
     openInExplorer: '在资源管理器中打开',
-    openInExplorerFailed: '打开工程目录失败',
+    openInExplorerFailed: '打开项目目录失败',
     archiveProjectChats: '归档对话',
     archiveProjectTitle: '归档此项目的对话',
     archiveProjectContent:
@@ -75,13 +85,13 @@ export default {
       title: '添加项目',
       typeLabel: '项目类型',
       folder: '本地文件夹',
-      folderDesc: '从本机选择 UE 工程目录',
+      folderDesc: '从本机选择 UE 项目目录',
       imported: '已导入的项目',
-      importedDesc: '从资产库已导入的工程中选择',
+      importedDesc: '从项目库中选择',
       importedEmpty: '暂无已导入的项目',
       searchPlaceholder: '搜索项目名称或路径',
       searchEmpty: '未找到匹配项目',
-      pickFolderTitle: '选择 UE 工程目录',
+      pickFolderTitle: '选择 UE 项目目录',
       pickFolderFailed: '打开文件夹选择框失败',
       next: '下一步',
       back: '上一步',
@@ -90,7 +100,7 @@ export default {
     empty: '暂无对话',
     loadMore: '显示更多',
     organize: '整理侧边栏',
-    groupByProject: '按 UE 工程',
+    groupByProject: '按 UE 项目',
     groupFlat: '在一个列表中',
     sortBy: '对话排序方式',
     sortRecent: '最近更新',
@@ -107,10 +117,10 @@ export default {
     smartNameFailed: '命名失败。请手动输入名称，或检查轻量任务模型配置',
     /** 这条对话已经有一次起名在途（多半是「自动生成新标题」那一路）。等一下再点就有 */
     smartNameBusy: '正在命名，请稍后重试',
-    moveToProject: '归入工程',
-    removeFromProject: '不在项目中工作',
-    newProjectGroup: '新建工程分组…',
-    projectNamePlaceholder: '请输入 UE 工程名',
+    moveToProject: '归入项目',
+    removeFromProject: '移出项目',
+    newProjectGroup: '新建项目分组…',
+    projectNamePlaceholder: '请输入 UE 项目名',
     delete: '删除',
     deleteTitle: '确认删除',
     deleteContent: '确定要删除对话「{title}」吗？此操作不可撤销。',
@@ -127,7 +137,6 @@ export default {
   // 归档对话：偏好设置 → AI 设置里的弹窗，侧边栏不再有「已归档」区
   archivedChats: {
     title: '归档对话',
-    description: '已归档的对话不在侧边栏显示，取消归档后恢复到列表。',
     count: '{count} 条已归档',
     empty: '暂无归档的对话',
     open: '打开',
@@ -159,8 +168,6 @@ export default {
   },
   agentV3Debug: {
     title: 'Agent V3 调试台',
-    description:
-      '直接驱动 V3 内核：发送指令、查看事件流、测试插话与审批。仅供开发诊断，非正式对话界面。',
     sessionId: 'Session ID',
     mode: '模式',
     modeAgent: 'Agent（可执行操作）',
@@ -196,12 +203,25 @@ export default {
       unknownError: '未知错误'
     }
   },
+  capabilityIdle: {
+    title: '闲置管理',
+    auto: '自动停用闲置满 30 天的 MCP',
+    autoOff: '已因闲置 30 天自动停用',
+    off: '已停用',
+    kept: '始终保留',
+    unused: '已闲置至少 14 天',
+    last: '上次使用于 {date}',
+    never: '自 {date} 起未记录到使用',
+    restore: '恢复',
+    unkeep: '取消保留',
+    keep: '始终保留',
+    disable: '停用',
+    failed: '闲置管理操作失败。',
+    retry: '重试'
+  },
   mcp: {
     client: {
-      title: '接入外部 MCP 服务',
       description: '连接第三方 MCP 服务，扩展助手能力；可粘贴 Claude Desktop 格式的配置。',
-      // 页面 Header 用这句短的。面板里不再重复标题，长描述用不上了
-      shortDescription: '给助手接入第三方能力，或把虚幻引擎开放给外部客户端。',
       empty: '尚未配置 MCP 服务。',
       configPath: '配置文件：{path}',
       // 上半页分两组：盒子自己装好的 vs 用户自己加的。原来这两类混在一起，
@@ -306,7 +326,7 @@ export default {
     engine: {
       title: '虚幻引擎内置工具集',
       // 用户没做任何配置就多出一块东西，必须说清楚它从哪来
-      description: '已自动接入所连接工程中虚幻引擎 5.8 的官方 MCP 工具。',
+      description: '已自动接入所连接项目中虚幻引擎 5.8 的官方 MCP 工具。',
       hint: '如需更改连接，请在下方添加相同标识的配置。',
       readOnly: '自动发现',
       // 「3 个工具」看起来像没接全 —— 这是真实被问过的一句「怎么只有三个工具」
@@ -323,11 +343,11 @@ export default {
       shortNote:
         '向 Codex、Claude Code 开放虚幻盒子助手的全部工具。仅限本机连接，需令牌，默认可写。',
       securityNote:
-        '外部客户端可使用与虚幻盒子助手相同的全部工具，包括读写本机文件和执行命令。虚幻盒子不弹出审批窗口，是否拦截由客户端自身的审批设置决定。令牌一旦泄露，持有者即可修改你的工程和本机文件。',
+        '外部客户端可使用与虚幻盒子助手相同的全部工具，包括读写本机文件和执行命令。虚幻盒子不弹出审批窗口，是否拦截由客户端自身的审批设置决定。令牌一旦泄露，持有者即可修改你的项目和本机文件。',
       // 服务停着的时候要用将来时。主开关明明是关的，却读到一句「会直接执行」，
       // 三处状态互相打架，用户只会以为自己开着一个危险的东西
       securityNoteIdle:
-        '开启后，外部客户端将可使用与虚幻盒子助手相同的全部工具，包括读写本机文件和执行命令。虚幻盒子不弹出审批窗口，是否拦截由客户端自身的审批设置决定。令牌一旦泄露，持有者即可修改你的工程和本机文件。',
+        '开启后，外部客户端将可使用与虚幻盒子助手相同的全部工具，包括读写本机文件和执行命令。虚幻盒子不弹出审批窗口，是否拦截由客户端自身的审批设置决定。令牌一旦泄露，持有者即可修改你的项目和本机文件。',
       includeMutating: '外部客户端的权限',
       // 当前档位要直接说出来，别让用户从开关的明暗去推
       scopeReadOnly: '当前只读。打开后允许外部客户端创建、修改和删除。',
@@ -353,6 +373,11 @@ export default {
       clientConfig: '连接配置',
       copyConfig: '复制配置',
       copyToken: '只复制令牌',
+      installClaudeCode: '写入 Claude Code',
+      installCodex: '写入 Codex',
+      installedClaudeCode: '已写入 Claude Code 配置（{path}），重启 Claude Code 后生效',
+      installedCodex: '已写入 Codex 配置（{path}），重启 Codex 后生效',
+      installFailed: '写入失败：{error}',
       copied: '已复制',
       tokenMasked: '出于安全考虑仅显示首尾字符，完整令牌请点击「复制令牌」',
       // 「重置」两个字单看不知道重置什么，而它旁边就是两个复制动作
@@ -413,12 +438,64 @@ export default {
   aiProvider: {
     title: '服务商',
     banner: {
-      notConfigured: '添加服务商，并选择「对话」默认模型后即可使用 AI。',
+      notConfigured: '添加服务商，并选择「主模型」后即可使用 AI。',
       noEncryption: '无法安全保存密钥，请通过环境变量提供密钥。'
     },
     sources: {
-      title: '服务商',
-      desc: '配置服务商、API 密钥和模型。'
+      title: '服务商'
+    },
+    mode: {
+      label: '配置方式',
+      simple: '精简',
+      advanced: '高级'
+    },
+    simple: {
+      addProvider: '+ 添加服务商',
+      addTitle: '添加服务商',
+      relay: '中转站',
+      planKeyword: '盒子订阅',
+      searchPlaceholder: '搜索服务商',
+      noMatch: '没有匹配的服务商',
+      back: '返回',
+      baseUrl: 'API 地址',
+      apiKey: 'API 密钥',
+      getKey: '获取 API 密钥',
+      modelId: '模型 ID',
+      needModelId: '未能获取模型列表，请填写模型 ID。',
+      connect: '连接',
+      connecting: '连接中…',
+      login: '登录',
+      loggingIn: '等待浏览器登录…',
+      cancel: '取消',
+      baseUrlInvalid: 'API 地址格式不正确。',
+      groups: {
+        chat: '对话',
+        image: '生图',
+        embedding: '嵌入',
+        other: '其他'
+      },
+      status: {
+        ok: '可用',
+        notools: '不支持工具',
+        fail: '无法使用'
+      },
+      checking: '正在检测 {model}…',
+      noTools: '{model} 不支持工具，不能作为主模型。',
+      unusable: '{model} 无法使用。',
+      optionNoTools: '（不支持工具）',
+      optionFail: '（无法使用）',
+      searchModels: '搜索模型',
+      changeKey: '修改',
+      newKey: '新的 API 密钥',
+      keyStillOld: '仍在使用原来的密钥。',
+      keyUpdated: 'API 密钥已更新。',
+      delete: '删除',
+      deleteTitle: '删除「{name}」？',
+      deleteRoles: '{roles}将变为未设置。',
+      loggedIn: '已登录',
+      otherRoles: '其他用途',
+      advancedLink: '高级配置',
+      sameAsMain: '同主模型'
     },
     list: {
       modelCount: '{count} 个模型',
@@ -483,6 +560,18 @@ export default {
         custom: '自定义'
       },
       ladderReset: '全部恢复为跟随内置',
+      thinkingFormat: '思考请求格式',
+      thinkingFormats: {
+        auto: '自动',
+        adaptive: '自适应（adaptive）',
+        budget: '思考预算（budget_tokens）'
+      },
+      teamPreference: '给团队队员用',
+      teamPreferences: {
+        prefer: '优先',
+        normal: '普通',
+        avoid: '不给队员用'
+      },
       limits: '上下文与输出上限',
       contextWindow: '上下文窗口（Token）',
       maxOutputTokens: '单次输出上限（Token）',
@@ -518,7 +607,8 @@ export default {
         stt: '语音识别',
         realtime: '实时语音',
         search: '网页检索',
-        judge: '结构化判定'
+        judge: '结构化判定',
+        rerank: '重排'
       },
       model3dApi: '3D 接口',
       model3dApis: {
@@ -597,6 +687,13 @@ export default {
       baseUrlRequired: '请先填写 API 地址',
       modelRequired: '请先添加模型'
     },
+    link: {
+      title: '添加 UEBox 服务商',
+      add: '添加',
+      models: '{count} 个模型',
+      update: '已有，更新密钥',
+      added: '已添加'
+    },
     messages: {
       saved: '已保存',
       saveFailed: '保存失败',
@@ -661,7 +758,6 @@ export default {
     },
     roles: {
       title: '默认模型',
-      desc: '按用途指定模型。',
       unset: '未设置',
       // 行内只留「选之前要知道的」，长文收进 More（一个 ? 图标的 tooltip）
       moreLabel: '查看详细说明',
@@ -677,7 +773,7 @@ export default {
       visionMore: '主模型支持识图时无需配置；否则请选择视觉模型，两者都不支持时无法发送图片。',
       visionMissing: '图片请求会报错',
       summary: '轻量任务',
-      summaryDesc: '用于总结、起标题、判断意图等；未选择时使用主模型。',
+      summaryDesc: '用于总结、起标题、判断意图等；未选择时使用当前对话的模型或主模型。',
       embedding: '嵌入',
       embeddingDesc: '为知识库内容建立索引，供助手检索。',
       embeddingMore: '更换模型会自动重建索引；使用 Ollama 本地模型可避免云端费用。',
@@ -726,7 +822,9 @@ export default {
       judge: '结构化判定',
       judgeDesc: '可选。用于收紧 Agent 的护栏；未配置时保持当前行为，功能不受影响。',
       judgeMore:
-        '与本列其他角色不同：留空不代表功能缺失。所有用到判定之处均保留原有的确定性规则，配置后仅将其替换为基于概率的判断。此类模型不生成文本，只回答是非 / 多选 / 评分，耗时约 100ms，输入 $0.042/M，输出不计费，内置模型为 TypeSafe Jev。因属云端服务，默认不启用。'
+        '与本列其他角色不同：留空不代表功能缺失。所有用到判定之处均保留原有的确定性规则，配置后仅将其替换为基于概率的判断。此类模型不生成文本，只回答是非 / 多选 / 评分，耗时约 100ms，输入 $0.042/M，输出不计费，内置模型为 TypeSafe Jev。因属云端服务，默认不启用。',
+      rerank: '重排',
+      rerankDesc: '可选。知识库检索时按相关度重新排序结果；未配置时按原顺序。'
     },
     unsaved: {
       title: '有未保存的修改',
@@ -770,6 +868,7 @@ export default {
         model3d: '3D 生成',
         search: '网页检索',
         judge: '结构化判定',
+        rerank: '重排',
         gateway: '自建网关',
         cn: '国内厂商',
         cloud: '国际厂商'
@@ -909,11 +1008,13 @@ export default {
   },
   tabs: {
     close: '关闭',
+    closeTab: '关闭标签页',
     closeOther: '关闭其他',
     closeRight: '关闭右侧',
     copy: '复制',
     pin: '固定',
     unpin: '取消固定',
+    pinned: '已固定',
     newChat: '新对话',
     openInNewWindow: '在新窗口打开'
   },
@@ -1008,7 +1109,7 @@ export default {
       unresolvedCount: '{count} 个未找到',
       showAllDependencies: '展开全部 {count} 条',
       locateDependency: '定位到所在文件夹',
-      dependencyNotFound: '这个依赖不在当前保管库里',
+      dependencyNotFound: '这个依赖不在当前资产库里',
       cropPreview: '裁剪预览图',
       editNote: '编辑备注',
       noteInputPlaceholder: '输入备注内容...',
@@ -1018,7 +1119,6 @@ export default {
       details: '详细信息',
       path: '路径',
       selectPrompt: '请选择文件或文件夹',
-      selectPromptDesc: '查看详细信息、标签和备注',
       file: '文件',
       fileSuffix: ' 文件',
       selectPreview: '选择预览图',
@@ -1093,9 +1193,9 @@ export default {
       assetTypeOther: '其他'
     },
     vault: {
-      default: '默认保管库',
-      unnamed: '未命名保管库',
-      untitled: '未命名保管库',
+      default: '默认资产库',
+      unnamed: '未命名资产库',
+      untitled: '未命名资产库',
       create: '创建资产库',
 
       clearCache: '清除缓存并重新加载',
@@ -1110,7 +1210,7 @@ export default {
       },
       rename: {
         title: '重命名资产库',
-        placeholder: '请输入新的保管库名称'
+        placeholder: '请输入新的资产库名称'
       },
       context: {
         sync: '拉取同步',
@@ -1122,31 +1222,31 @@ export default {
         rename: '重命名资产库'
       },
       moveConfirm: {
-        title: '确认移动保管库',
+        title: '确认移动资产库',
         content: '移动过程可能需要较长时间，期间请保持应用开启。确定要继续吗？'
       },
       delete: {
-        title: '删除保管库',
+        title: '删除资产库',
         warning:
-          '警告：此操作将永久删除保管库 "{name}" 及其所有数据（包括文件和数据库），且不可恢复。',
+          '警告：此操作将永久删除资产库 "{name}" 及其所有数据（包括文件和数据库），且不可恢复。',
         networkWarning:
           '这是局域网协作库。删除操作仅会移除本地的连接记录和缓存数据库，不会删除网络位置 "{networkPath}" 中的源文件。',
-        confirmLabel: '请输入保管库名称以确认删除：',
+        confirmLabel: '请输入资产库名称以确认删除：',
         placeholder: '请输入 {name}',
-        inputMismatch: '保管库名称不匹配'
+        inputMismatch: '资产库名称不匹配'
       },
-      moving: '正在移动保管库...',
+      moving: '正在移动资产库...',
       messages: {
-        switched: '已切换到保管库: {name}',
+        switched: '已切换到资产库：{name}',
         renamed: '重命名成功',
         renameFailed: '重命名失败',
         openSuccess: '已在文件管理器中打开',
         openFailed: '打开文件管理器失败',
-        removed: '保管库已从列表中删除',
-        removeFailed: '删除保管库失败',
-        loadFailed: '加载保管库列表失败',
-        moveSuccess: '移动保管库成功',
-        moveFailed: '移动保管库失败',
+        removed: '资产库已从列表中删除',
+        removeFailed: '删除资产库失败',
+        loadFailed: '加载资产库列表失败',
+        moveSuccess: '移动资产库成功',
+        moveFailed: '移动资产库失败',
         devFeature: '功能开发中...'
       }
     },
@@ -1162,6 +1262,7 @@ export default {
       listenerFailed: '注册文件夹导入进度监听失败',
       overwriteConfirm: '文件已存在',
       overwriteMessage: '文件 "{fileName}" 已存在，是否覆盖？',
+      overwrite: '覆盖',
       overwriteAll: '全部覆盖',
       skipAll: '全部跳过',
       errorTitle: '资产导入出错',
@@ -1194,7 +1295,7 @@ export default {
       waitingDecision: '请为当前文件选择处理方式；长时间未响应时，系统将跳过并记录原因。',
       unconfirmedCount: '服务器尚未确认保存：{count} 项',
       scanIssueCount: '无法读取：{count} 个文件或目录（目录内数量未知）',
-      retryOriginalVault: '请切回原任务的保管库后重试，导入目标不会改到当前库。',
+      retryOriginalVault: '请切回原任务的资产库后重试，导入目标不会改到当前库。',
       stopping: '正在停止，等待当前文件收尾…',
       fileBatch: '导入 {count} 个文件',
       retryFailedFiles: '重试这 {count} 个文件',
@@ -1241,6 +1342,11 @@ export default {
       empty: '暂无资产',
       selectFolder: '请先选择一个文件夹',
       addAsset: '添加资产',
+      emptyFiltered: '没有符合条件的资产',
+      emptyTrash: '最近删除为空',
+      emptyFavorites: '暂无收藏的资产',
+      clearFilters: '清除筛选',
+      rootFolder: '全部',
       folders: '文件夹',
       files: '文件',
       importTask: '导入任务',
@@ -1264,8 +1370,8 @@ export default {
       addToFav: '添加到收藏',
       removeFromFav: '移除收藏',
       addTags: '添加标签',
-      importToProject: '导入项目',
-      pullProjectArchive: '取回工程整包…',
+      importToProject: '导入到项目',
+      pullProjectArchive: '取回项目整包…',
       importPluginToProject: '导入插件到项目',
       delete: '删除',
       refresh: '刷新',
@@ -1286,7 +1392,7 @@ export default {
       uploadFailed: '上传失败：{error}',
       openLocalPath: '打开本地路径',
       openLocalPathFailed: '打开本地路径失败',
-      openLocalPathNotFound: '这个路径不存在，打不开：{path}（在保管库设置里改「浏览路径」）',
+      openLocalPathNotFound: '这个路径不存在，打不开：{path}（在资产库设置里改「浏览路径」）',
       openLocalPathFailedAt: '打开本地路径失败：{path}（{error}）',
       useAsReference: '用作参考图生成',
       useAsReferenceSuccess: '已添加为 AI 创作参考图',
@@ -1328,6 +1434,7 @@ export default {
       cancelBtn: '取消操作',
       mainTitle: '管理<br />资产标签。',
       mainTitle2: '管理资产标签',
+      addToAssets: '为 {count} 个资产添加标签',
       createNew: '创建新标签...',
       mainSubtitle: '管理并整理您的资产库标签，提升搜索效率',
       tagCatAsset: '自动识别的资产类型',
@@ -1449,7 +1556,7 @@ export default {
       importedCount: '已导入 {count} 个项目',
       pickUproject: '选择 .uproject 文件',
       pickUprojectDir: '选择包含 .uproject 的目录',
-      alreadyRunning: '工程已在运行',
+      alreadyRunning: '项目已在运行',
       launch: '启动',
       assetImported: '资产导入成功：{path}',
       dropToImport: '释放以导入资产',
@@ -1490,7 +1597,7 @@ export default {
       dependencyGraph: '服务器库暂未接入依赖图，请查看上方的依赖列表',
       tagManagement: '服务器暂无标签注册表',
       sortByType: '服务器暂不支持按类型排序',
-      nativeDrag: '文件仍在服务器上：请先右键选择"导入到工程"',
+      nativeDrag: '文件仍在服务器上：请先右键选择"导入到项目"',
       richNotes: '服务器库只支持一句话备注',
       filterUnsupported: '服务器暂不支持此筛选',
       annotations: '仅有写权限的成员可修改标签和备注',
@@ -1564,23 +1671,23 @@ export default {
       editFailed: '修改未保存：{reason}'
     },
     download: {
-      title: '导入 {count} 个资产到工程',
+      title: '导入 {count} 个资产到项目',
       lead: '通过 Lore 获取文件，并连同依赖复制到目标位置（Content/… 对应 /Game/…）。',
       more: '还有 {count} 个',
       target: '目标位置',
       targets: {
-        project: 'UE 工程',
+        project: 'UE 项目',
         folder: '文件夹'
       },
-      pickProject: '选择工程',
-      noProjects: '工程库中暂无工程。',
+      pickProject: '选择项目',
+      noProjects: '项目库中暂无项目。',
       pickFolder: '选择文件夹',
       noFolder: '未选择',
       withDependencies: '包含依赖',
       closure: '连同依赖共 {count} 个资产，约 {size}。',
       closureMissing: '另有 {count} 个依赖不在库中。',
       closureIncomplete: '依赖层级较深，可能有更深层的依赖未计入。',
-      hint: '文件以副本形式复制，在工程中修改不会影响服务器。',
+      hint: '文件以副本形式复制，在项目中修改不会影响服务器。',
       start: '开始'
     },
     import: {
@@ -1596,7 +1703,7 @@ export default {
       start: '开始导入'
     },
     jobs: {
-      download: '从服务器库导入到工程',
+      download: '从服务器库导入到项目',
       import: '导入到服务器库',
       phase: {
         preparing: '准备中',
@@ -1743,7 +1850,9 @@ export default {
       // 引擎区域
       engine: {
         title: '引擎版本',
+        add: '添加引擎',
         refresh: '刷新',
+        retry: '重试',
         lastOpened: '最近打开',
         running: '运行中',
         default: '默认',
@@ -1757,13 +1866,13 @@ export default {
         // 首次启动时引擎区可能一个都没有 —— 原来这里什么都不显示，
         // 新用户看到的是一片空白，不知道盒子是没扫到还是坏了
         emptyTitle: '未找到已安装的虚幻引擎',
-        emptyDesc: '将引擎根目录拖到此处，或点击上方的 + 手动添加。',
+        emptyDesc: '将引擎根目录拖到此处。',
         // 扫不动和真的没装是两回事，后者才是上面那句。
         // scanFailed 给主动点刷新的那一次弹提示；下面两句是列表空着时留在屏幕上的
         scanFailed: '扫描引擎失败，列表可能不全。',
         staleList: '列表可能已过期',
         scanFailedTitle: '读取引擎列表失败',
-        scanFailedDesc: '这不表示未安装引擎，仅本次读取失败。请点击右上角刷新重试。',
+        scanFailedDesc: '这不表示未安装引擎，仅本次读取失败。',
         dropTitle: '释放以添加自定义引擎',
         dropDesc: '拖入引擎根目录（包含 Engine/Binaries/Win64/UnrealEditor.exe）',
         addSuccess: '已添加 {count} 个自定义引擎',
@@ -1796,16 +1905,19 @@ export default {
         empty: '暂无项目',
         emptyDesc: '拖拽 .uproject 文件或项目目录到此处导入',
         // 搜不到 ≠ 一个都没导入：后者才该讲怎么导入
-        loadFailedTitle: '读取工程列表失败',
-        loadFailedDesc: '这不表示没有工程，仅本次读取失败。请刷新页面重试。',
-        noSearchResults: '未找到匹配「{keyword}」的工程',
-        noSearchResultsDesc: '清空上方搜索框即可查看全部工程。',
+        loadFailedTitle: '读取项目列表失败',
+        loadFailedDesc: '这不表示没有项目，仅本次读取失败。',
+        retry: '重试',
+        noSearchResults: '未找到匹配「{keyword}」的项目',
+        noSearchResultsDesc: '清空上方搜索框即可查看全部项目。',
         import: '导入项目',
         create: '创建项目',
-        createFromTemplate: '用模板新建工程',
-        importExisting: '导入已有工程',
+        createFromTemplate: '用模板新建项目',
+        importExisting: '导入已有项目',
         refresh: '刷新',
         open: '打开项目',
+        openAction: '打开',
+        connected: '已连接',
         openFolder: '打开目录',
         rename: '重命名',
         remove: '移除',
@@ -1816,20 +1928,22 @@ export default {
         scanComplete: '已导入 {count} 个项目',
         scanFailed: '扫描目录失败',
         noProjectFound: '未找到 .uproject',
-        multiProjectTip: '目录中包含 {count} 个工程，请使用资产库页面导入',
-        multiProjectConfirmTitle: '批量导入工程',
-        multiProjectConfirmContent: '该目录中包含 {count} 个工程，确定要全部导入吗？',
-        bulkImportSuccess: '导入成功，共 {count} 个工程',
+        multiProjectTip: '目录中包含 {count} 个项目，请使用资产库页面导入',
+        multiProjectConfirmTitle: '批量导入项目',
+        multiProjectConfirmContent: '该目录中包含 {count} 个项目，确定要全部导入吗？',
+        bulkImportSuccess: '导入成功，共 {count} 个项目',
         importError: '导入异常',
-        dropHint: '释放以导入资产',
-        dropHintDesc: '支持文件夹和文件的拖拽导入',
-        invalidDrop: '未找到 UE 工程，请拖入工程目录或 .uproject 文件',
-        searchPlaceholder: '搜索我的工程',
+        dropHint: '释放以导入项目',
+        invalidDrop: '未找到 UE 项目，请拖入项目目录或 .uproject 文件',
+        searchPlaceholder: '搜索我的项目',
         engineFilter: '按引擎版本筛选',
         allEngineVersions: '全部版本',
+        sortByRecent: '按上次打开时间排序',
+        sortByName: '按名称排序',
         unknownEngineVersion: '版本未知',
-        noVersionResults: '暂无「{version}」的工程',
-        noVersionResultsDesc: '请选择其他版本，或选择「全部版本」查看所有工程。',
+        noVersionResults: '暂无「{version}」的项目',
+        noVersionResultsInGroup: '「{group}」中没有 {version} 的项目',
+        clearFilters: '清除筛选',
         opening: '正在打开项目...',
         unnamedCollection: '未命名分组',
         unnamedProject: '未命名项目',
@@ -1837,7 +1951,8 @@ export default {
           open: '打开项目',
           rename: '重命名',
           openLocation: '打开目录',
-          openSln: '打开 C++ 工程',
+          newChat: '在此项目下新建对话',
+          openSln: '打开 C++ 项目',
           changeCover: '自定义封面',
           restoreAutoCover: '恢复自动封面',
           ualinkInstall: '安装桥接插件',
@@ -1847,15 +1962,15 @@ export default {
           remove: '移除项目',
           removeFromCollection: '移出分组',
           removeFromNamedCollection: '移出分组「{name}」',
-          import: '导入工程',
-          create: '新建工程',
+          import: '导入项目',
+          create: '新建项目',
           createCollection: '创建分组',
           refresh: '刷新'
         },
         ualinkPrompt: {
-          title: '为导入的工程安装连接插件？',
+          title: '为导入的项目安装连接插件？',
           content:
-            '连接插件装在工程的 Plugins 目录下，不改动引擎。不安装则 AI 无法操作该工程。安装后可在工程右键菜单中移除，也可在「设置 → 插件」中关闭自动安装。此提示只出现一次。',
+            '连接插件装在项目的 Plugins 目录下，不改动引擎。不安装则 AI 无法操作该项目。安装后可在项目右键菜单中移除，也可在「设置 → 插件」中关闭自动安装。此提示只出现一次。',
           install: '安装',
           skip: '暂不安装',
           installed: '连接插件已安装'
@@ -1871,11 +1986,11 @@ export default {
           installFailed: 'UnrealAgentLink 安装失败'
         },
         pluginFailure: {
-          dialogTitle: '工程已导入，但 AI 无法连接该引擎',
+          dialogTitle: '项目已导入，但 AI 无法连接该引擎',
           title: '原因：{reason}。UnrealAgentLink 未安装成功，AI 无法访问引擎内容。',
           askAi: '交给 AI 排查',
           dismiss: '知道了',
-          pathUnknown: '（虚幻盒子未获取到工程文件路径）',
+          pathUnknown: '（虚幻盒子未获取到项目文件路径）',
           askAiFailed: '无法提交给 AI：{reason}',
           /*
            * 交给 AI 的那条消息。
@@ -1884,12 +1999,12 @@ export default {
            * 而用户不认得。查什么也要写清楚：只说「装不上」的话，模型会反过来问用户
            * 一串他答不上来的问题（见 hooks/usePluginInstallNotice.ts 的文件头）。
            */
-          aiPrompt: `UnrealAgentLink 插件没能装进工程「{project}」，帮我查一下是什么问题，能修的话直接修。
+          aiPrompt: `UnrealAgentLink 插件没能装进项目「{project}」，帮我查一下是什么问题，能修的话直接修。
 
-工程文件：{path}
+项目文件：{path}
 盒子报的原因：{reason}
 
-可以从这几处看起：这个 .uproject 能不能正常读出来、里面的 EngineAssociation 写的是哪个版本；工程目录下的 Plugins/UnrealAgentLink/ 在不在、里面有没有 UnrealAgentLink.uplugin；这台机器上装没装对应版本的引擎。查清楚之后用一句话告诉我是什么问题。`,
+可以从这几处看起：这个 .uproject 能不能正常读出来、里面的 EngineAssociation 写的是哪个版本；项目目录下的 Plugins/UnrealAgentLink/ 在不在、里面有没有 UnrealAgentLink.uplugin；这台机器上装没装对应版本的引擎。查清楚之后用一句话告诉我是什么问题。`,
           noEngineAssociation: '该 .uproject 未指定引擎版本',
           filesMissing: '缺少该引擎版本的随包插件',
           uprojectUnreadable: '无法读取该 .uproject，文件可能已损坏'
@@ -1908,12 +2023,12 @@ export default {
           noUproject: '未找到 .uproject：{path}',
           dirOk: '已导入 {count} 个项目',
           dirError: '目录导入异常：{reason}',
-          pickAtLeastOne: '请至少选择一个工程',
-          partial: '成功导入 {count} 个工程',
-          allDone: '工程均已导入',
-          allFailed: '所有工程导入失败',
+          pickAtLeastOne: '请至少选择一个项目',
+          partial: '成功导入 {count} 个项目',
+          allDone: '项目均已导入',
+          allFailed: '所有项目导入失败',
           cancelled: '已取消导入',
-          nothingFound: '未找到 UE 工程，请拖入工程目录或 .uproject 文件',
+          nothingFound: '未找到 UE 项目，请拖入项目目录或 .uproject 文件',
           // 拖拽覆盖层上那句话。它在 dragenter 时就定下来，所以必须在这边翻
           dropCounted: '释放以导入：{count} 个项目/文件',
           dropPlain: '释放以导入',
@@ -1926,8 +2041,8 @@ export default {
            */
           summaryOk: '成功导入 {count} 个',
           summarySkipped: '{count} 个已存在',
-          alreadyInLibrary: '{count} 个工程已在库中',
-          existingJoinedCollection: '{count} 个工程已在库中，已加入「{name}」',
+          alreadyInLibrary: '{count} 个项目已在库中',
+          existingJoinedCollection: '{count} 个项目已在库中，已加入「{name}」',
           summaryFailed: '{count} 个失败',
           /** 各段之间的分隔符。中文用顿号，英文用逗号加空格 */
           summarySeparator: '，',
@@ -1943,12 +2058,12 @@ export default {
         // 所以按「N 个工程 + 第一条原因」汇总，具体哪几个在日志里
         pluginUpgradeFailure: {
           title:
-            '{count} 个工程的 UnrealAgentLink 更新失败（{project}：{reason}），这些工程仍在使用旧版插件。'
+            '{count} 个项目的 UnrealAgentLink 更新失败（{project}：{reason}），这些项目仍在使用旧版插件。'
         },
         messages: {
           slnNotFound: '未找到 sln 文件',
           openFailed: '打开失败',
-          openSlnError: '打开 C++ 工程异常',
+          openSlnError: '打开 C++ 项目异常',
           pathNotFound: '未找到项目路径',
           openLocationError: '打开所在目录异常',
           pinSuccess: '已置顶',
@@ -1960,9 +2075,9 @@ export default {
           removeFromCollectionSuccess: '已移出分组',
           removeFromCollectionFailed: '移出分组失败',
           uprojectNotFound: '未找到 .uproject 文件',
-          projectMissingTitle: '找不到该工程',
+          projectMissingTitle: '找不到该项目',
           projectMissingContent:
-            '找不到工程文件，无法打开：{path}\n该文件可能已被删除或移动。是否从列表中移除此记录？',
+            '找不到项目文件，无法打开：{path}\n该文件可能已被删除或移动。是否从列表中移除此记录？',
           projectMissingRemove: '从列表移除',
           coverUpdated: '封面已更换，将不再自动更新',
           autoCoverRestored: '已恢复自动封面',
@@ -1971,7 +2086,7 @@ export default {
           selectCoverTitle: '选择封面图片',
           imageFile: '图片文件',
           readImageFailed: '读取图片失败',
-          importFailed: '导入工程失败',
+          importFailed: '导入项目失败',
           refreshSuccess: '项目列表已刷新',
           cleanupNone: '未发现失效项目记录',
           cleanupConfirmTitle: '发现 {count} 个失效项目记录',
@@ -1988,14 +2103,14 @@ export default {
         collection: {
           renameFailed: '重命名分组失败',
           filterAll: '全部',
-          filterHint: '仅显示「{name}」中的工程',
+          filterHint: '仅显示「{name}」中的项目',
           filterUngrouped: '未分组',
-          filterUngroupedHint: '仅显示未归入任何分组的工程',
-          emptyFilter: '此分组中暂无工程',
-          emptyFilterDesc: '将工程卡片拖到分组按钮上即可加入。',
+          filterUngroupedHint: '仅显示未归入任何分组的项目',
+          emptyFilter: '此分组中暂无项目',
+          emptyFilterDesc: '将项目卡片拖到分组按钮上即可加入。',
           dissolve: '解散分组',
           dissolveTitle: '解散分组「{name}」？',
-          dissolveContent: '分组将被移除，其中的工程将移至「未分组」，不会删除任何工程。',
+          dissolveContent: '分组将被移除，其中的项目将移至「未分组」，不会删除任何项目。',
           dissolveSuccess: '分组已解散',
           dissolveFailed: '解散分组失败'
         },
@@ -2034,20 +2149,20 @@ export default {
         },
         // 从模板创建工程
         createFromTemplateModal: {
-          title: '创建新工程',
+          title: '创建新项目',
           searchPlaceholder: '搜索模板...',
           addCustomTemplate: '添加自定义模板',
           selectTemplate: '选择模板',
-          projectName: '工程名称',
-          projectNamePlaceholder: '请输入工程名称',
+          projectName: '项目名称',
+          projectNamePlaceholder: '请输入项目名称',
           saveLocation: '保存位置',
           saveLocationPlaceholder: '请选择保存位置',
           pickFolder: '选择文件夹',
           createBtn: '创建',
           cancelBtn: '取消',
-          creating: '正在创建工程...',
-          createSuccess: '工程创建成功',
-          createFailed: '工程创建失败',
+          creating: '正在创建项目...',
+          createSuccess: '项目创建成功',
+          createFailed: '项目创建失败',
           loadingTemplates: '加载模板中...',
           loadFailed: '加载模板列表失败',
           loadError: '加载模板列表异常',
@@ -2055,14 +2170,14 @@ export default {
           addTemplateTitle: '添加自定义模板',
           addTemplateNameLabel: '模板名称',
           addTemplateNamePlaceholder: '请输入模板名称',
-          addTemplateSourceLabel: '源工程路径',
-          addTemplateSourcePlaceholder: '请选择源工程路径',
-          addTemplatePickProject: '选择工程',
+          addTemplateSourceLabel: '源项目路径',
+          addTemplateSourcePlaceholder: '请选择源项目路径',
+          addTemplatePickProject: '选择项目',
           addTemplateSuccess: '模板添加成功',
           addTemplateFailed: '模板添加失败',
           templateNameRequired: '请输入模板名称',
-          sourcePathRequired: '请选择源工程路径',
-          projectNameRequired: '请输入工程名称',
+          sourcePathRequired: '请选择源项目路径',
+          projectNameRequired: '请输入项目名称',
           saveLocationRequired: '请选择保存位置',
           templateNotSelected: '请先选择模板',
           // 用途分类
@@ -2086,7 +2201,7 @@ export default {
           sortSize: '按大小',
           sortAdded: '最近添加',
           emptyNoMatch: '未找到匹配的模板',
-          downloadHint: '下载到本地模板库后即可创建工程',
+          downloadHint: '下载到本地模板库后即可创建项目',
           // 全新安装的第一屏
           onboardTitle: '暂无模板',
           onboardDesc:
@@ -2135,32 +2250,32 @@ export default {
           // 详情面板
           noDescription: '暂无描述',
           configTitle: '选择模板',
-          createBtnLabel: '创建工程',
+          createBtnLabel: '创建项目',
           creatingBtnLabel: '创建中...',
           importCustomTemplateText: '添加我的模板'
         },
         // 导入本机已有工程
         importProjectModal: {
-          title: '导入已有工程',
-          subtitle: '从本地引擎最近打开的工程中选择，选中即可加入工程库',
-          subtitleIntoCollection: '从本地引擎最近打开的工程中选择，导入后加入「{name}」分组',
+          title: '导入已有项目',
+          subtitle: '从本地引擎最近打开的项目中选择，选中即可加入项目库',
+          subtitleIntoCollection: '从本地引擎最近打开的项目中选择，导入后加入「{name}」分组',
           pickFile: '选择 .uproject 文件',
-          dropHint: '列表中没有？可手动选择文件，或将 .uproject 直接拖入工程库',
-          searchPlaceholder: '搜索工程名称...',
+          dropHint: '列表中没有？可手动选择文件，或将 .uproject 直接拖入项目库',
+          searchPlaceholder: '搜索项目名称...',
           allVersions: '全部版本',
           importAll: '全部导入（{count}）',
           importingAll: '正在导入…',
-          scanning: '正在扫描本地引擎工程...',
-          empty: '未发现本地工程',
-          emptyDesc: '本地引擎中没有最近打开的工程，请先通过 Epic Launcher 打开工程后重试',
+          scanning: '正在扫描本地引擎项目...',
+          empty: '未发现本地项目',
+          emptyDesc: '本地引擎中没有最近打开的项目，请先通过 Epic Launcher 打开项目后重试',
           imported: '已导入',
           clickToImport: '点击导入',
           clickToJoin: '点击加入「{name}」分组',
           joinCollection: '加入分组',
-          importSuccess: '工程「{name}」已导入',
+          importSuccess: '项目「{name}」已导入',
           importFailed: '导入失败',
-          importError: '导入工程失败',
-          importAllSuccess: '成功导入 {success} 个工程',
+          importError: '导入项目失败',
+          importAllSuccess: '成功导入 {success} 个项目',
           importAllPartial: '导入完成：成功 {success} 个，失败 {fail} 个',
           timeToday: '今天',
           timeYesterday: '昨天',
@@ -2224,14 +2339,14 @@ export default {
       // 引擎没连时**必须**说出来：这时候「没问题」只代表命名没问题
       engineOffline: '引擎未连接，仅完成命名检查',
       // 引擎没连上、但知道这条对话是哪个工程时，问要不要替用户打开
-      openProjectTitle: '工程未打开',
+      openProjectTitle: '项目未打开',
       openProjectContent:
         '保存状态、编译结果和断开的引用需在编辑器中检查。是否打开「{name}」，并在连接后继续审查？',
       openProjectOk: '打开并审查',
       openProjectCancel: '只查命名',
       openingProject: '正在打开「{name}」，连接后自动审查…',
-      openProjectFailed: '工程打开失败：{error}',
-      pluginNotInstalled: '工程已打开，但插件未安装，无法连接引擎：{error}',
+      openProjectFailed: '项目打开失败：{error}',
+      pluginNotInstalled: '项目已打开，但插件未安装，无法连接引擎：{error}',
       editorWaitTimeout: '等待编辑器连接超时，请在编辑器打开后重新审查',
       failed: '审查执行失败',
       fix: '交给 AI 修复',
@@ -2245,7 +2360,7 @@ export default {
           '修不了的直说原因，不要绕过去。'
       },
       codes: {
-        missing: '报告已创建，但工程中未找到',
+        missing: '报告已创建，但项目中未找到',
         'still-there': '报告已删除，但仍然存在',
         unsaved: '修改仅存在于编辑器内存中，尚未保存到磁盘',
         'compile-error': '蓝图编译出错，当前不可用',
@@ -2387,7 +2502,7 @@ export default {
         ue_content_move: '批量移动资产',
         ue_content_naming_audit: '命名规范检查',
         ue_content_dependencies: '查看资产依赖',
-        ue_content_migrate: '迁移资产到其他工程',
+        ue_content_migrate: '迁移资产到其他项目',
         ue_content_set_properties: '修改资产设置',
         mesh_optimize: '生成网格 LOD / 碰撞',
         ue_datatable_edit: '修改数据表',
@@ -2452,7 +2567,7 @@ export default {
     },
     // 运行途中插的那句话，显示在时间线上它发生的位置
     steer: {
-      pending: '排队中',
+      pending: '待送达',
       applied: '已发送',
       notApplied: '未发送',
       cancel: '撤回重新编辑',
@@ -2470,7 +2585,6 @@ export default {
       back: '上一步',
       step: '{current} / {total}',
       decline: '由 AI 决定',
-      declineHint: '此问题不作选择，由 AI 选择最合适的方案',
       multi: '可多选',
       cancel: '关闭，暂不回答',
       answered: '已回答',
@@ -2478,7 +2592,7 @@ export default {
       cancelled: '未回答',
       skippedOne: '此问题未选择',
       delegatedOne: '由 AI 决定',
-      autoCountdown: '全部权限模式下，{time} 后按推荐项继续',
+      autoCountdown: '完全访问权限模式下，{time} 后按推荐项继续',
       autoAnswered: '已按推荐项继续'
     },
     // 每轮回复下方的 token 用量
@@ -2495,7 +2609,7 @@ export default {
       hint: '本轮实际发送给模型及模型返回的 token，按服务商计费口径统计'
     },
     welcome: {
-      greetingPrompt: '{greeting}，有什么可以帮您？'
+      greetingPrompt: '{greeting}'
     },
     suggestions: {
       // 智能对话模式建议（默认）
@@ -2561,13 +2675,20 @@ export default {
       onlyEditUserMessage: '只能编辑用户消息',
       stopBeforeResendFailed: '上一轮仍在停止，请稍后重试',
       userMessageNotFound: '找不到对应的用户消息',
-      clearConfirmTitle: '确认清空对话',
-      clearConfirmContent: '此操作不可撤销，确定要清空当前对话的所有消息吗？',
+      replyCompletedAt: '回复结束于 {time}',
       replyInterrupted: '回复已中断',
       newMessage: '有新消息',
       emptyMessage: '消息内容不能为空',
       editMessage: '编辑消息',
       editMessagePlaceholder: '修改消息内容后发送...',
+      regenerate: '重新生成',
+      copy: '复制',
+      scrollToBottom: '滚动到底部',
+      discardLaterTurns: '将删除此后的 {count} 轮对话。',
+      discardContinue: '继续',
+      discardAndRegenerate: '删除并重新生成',
+      discardAndResend: '删除并重新发送',
+      discardCancel: '取消',
       我的资产库有多少的资产: '我的资产库有多少的资产'
     },
     branch: {
@@ -2587,9 +2708,9 @@ export default {
      * 新对话；侧边是弄明白**现在什么情况**，问完关掉，主对话一个字都不知道。
      */
     sideQuestion: {
-      open: '侧边问一句（带上下文）',
+      open: '侧边提问',
       noContext: '暂无可带入的上下文',
-      failed: '没能打开「侧边问一句」'
+      failed: '无法打开侧边提问'
     },
     search: {
       notImplemented: '搜索网页功能暂未实现'
@@ -2603,9 +2724,61 @@ export default {
       jumpFailed: '跳转到文件夹失败',
       manualJump: '跳转失败，请手动打开资产管理'
     },
-    export: {
-      user: '用户',
-      assistant: '助手'
+    pmDesk: {
+      title: '待你确认',
+      brief: '需求确认单',
+      version: '第 {version} 版',
+      move: '改位置',
+      pickFolder: '选择项目位置',
+      changes: '改动',
+      signoff: '完成后等你确认',
+      recommended: '推荐',
+      criteria: '验收标准 {n} 条',
+      criteriaEdited: '验收标准 {n} 条（改了 {edits} 处）',
+      edit: '修改',
+      affects: '影响阶段 {stages}',
+      recommendedOption: '{option}（推荐）',
+      start: '开工',
+      confirmVersion: '确认第 {version} 版',
+      stage: '阶段 {index} · {title}',
+      delivery: '交付',
+      done: '已完成',
+      howToCheck: '查看方式',
+      evidence: '成果',
+      checklist: '对照确认单',
+      knownIssues: '已知问题',
+      stageDecisions: '本阶段的决定',
+      waiting: '确认后继续后续阶段',
+      confirm: '确认',
+      seen: '没问题',
+      feedback: '提意见',
+      signOff: '签收',
+      rework: '要求返工',
+      failed: '操作失败',
+      message: {
+        start: '开工。',
+        confirmVersion: '确认单第 {version} 版：确认。',
+        answer: '「{question}」：{answer}',
+        project: '项目位置改到 {path}',
+        criteria: '验收标准按我改过的：',
+        edit: '确认单要改：',
+        confirmStage: '阶段 {index} 的成果：确认，继续后续阶段。',
+        seenStage: '阶段 {index} 的成果：已查看，没有问题。',
+        signOff: '交付：验收通过，签收。',
+        rework: '交付需要返工：',
+        feedback: '阶段 {index} 的成果有以下意见：'
+      }
+    },
+    pmBrief: {
+      title: '需求确认单',
+      criteria: '验收标准',
+      choices: '你的选择',
+      outOfScope: '不做',
+      protected: '不碰',
+      stages: '阶段',
+      sources: '来源',
+      add: '添加',
+      remove: '删除'
     },
     teamBoard: {
       external: {
@@ -2628,11 +2801,11 @@ export default {
           planning: '安排中',
           working: '进行中',
           done: '本轮完成',
+          client: '等你确认',
           idle: '待命'
         },
         alertStopped: '{n} 件活停下了',
         alertBlocked: '{n} 项受阻',
-        workingCount: '{n} 人在干活',
         roundCount: '交回 {done}/{total}',
         state: {
           writing: '正在写',
@@ -2643,7 +2816,6 @@ export default {
         writing: '正在写',
         stopped: '停下了',
         lost: '没有交回',
-        stoppedJob: '「{title}」停下了：{reason}',
         stopsLine: '{n} 件停下了 · {who}',
         stopsLineReason: '{n} 件停下了 · {who} · 原因：{reason}',
         stopReason: '停下的原因：{reason}',
@@ -2658,14 +2830,12 @@ export default {
         job: '手上的活',
         reports: '交回的成果',
         thread: '往来',
-        threadCount: '往来 {n} 条',
         noThread: '还没有往来',
         more: '还有 {n} 条',
         less: '收起',
         open: '展开',
         tasksOf: '任务板上的事',
         board: '任务板',
-        boardCount: '任务板 {n} 项',
         log: '日志',
         logAll: '展开全部',
         mailTo: '{from} → {to}',
@@ -2688,20 +2858,18 @@ export default {
       selfReportedHint: '由队员自行标记，虚幻盒子未核实；以验收结论为准',
       objective: '目标',
       latestRequest: '最新要求：',
-      latestRequestLabel: '最新要求',
       noTasks: '任务板为空',
       evidence: '证据：',
-      readOnlyHint: '只读：只查看，不修改工程',
+      readOnlyHint: '只读：只查看，不修改项目',
       steps: '最近动作',
-      stepTimes: '共 {n} 次',
       noSteps: '暂无动态',
       doneFold: '已完成 {n} 项',
       updatedAgo: '{ago}更新',
       doneAgo: '{ago}完成',
       sections: '共 {n} 节',
       kindVerb: {
-        read: '查看工程内容',
-        write: '修改工程内容',
+        read: '查看项目内容',
+        write: '修改项目内容',
         run: '执行操作',
         look: '查看画面',
         play: '试玩',
@@ -2763,6 +2931,12 @@ export default {
         checkupFailed: '{model} 检测未通过，未更换：{reason}',
         checkupNoTools: '两次要求调用工具均未调用，该模型无法担任队员'
       },
+      thinking: {
+        label: '思考：{level}',
+        follow: '跟随团队',
+        change: '点击更改思考程度，从该队员的下一项任务开始生效',
+        changeFailed: '更改思考程度失败，请稍后重试'
+      },
       dismiss: {
         action: '辞退',
         title: '辞退 {name}',
@@ -2792,8 +2966,6 @@ export default {
       office: {
         aria: '团队办公室：{summary}',
         noTasksFor: '{name} 名下暂无任务',
-        styleHint: '切换画风',
-        style: { v1: '简约', v2: '像素' },
         status: {
           think: '正在思考',
           wait: '等待回复',
@@ -2841,6 +3013,8 @@ export default {
       cancelGoalFailed: '取消目标失败',
       teamMode: '团队',
       exitTeamMode: '退出团队模式',
+      pmMode: '项目经理',
+      exitPmMode: '退出项目经理模式',
       modelGen: '模型生成',
       preset: '生成预设',
       presetQuick: '快速',
@@ -2856,7 +3030,8 @@ export default {
       placeholder3D: '请输入 3D 模型描述或上传最多 5 张图片',
       placeholderImage: '请输入图片描述或上传最多 5 张图片',
       placeholderAgent: '给 AI 发消息或发布指令...',
-      placeholderSteer: '正在执行，可随时发送新指令...',
+      placeholderSteer: '发送后插入当前任务',
+      placeholderQueue: '本轮结束后发送',
       placeholderImageChat: '通过图片与 AI 对话',
       placeholderDefault: '给 AI 发消息…',
       maxImagesWarning: '最多上传 5 张图片',
@@ -2868,15 +3043,11 @@ export default {
       agentMode: 'Agent'
     },
     topNav: {
-      agentMode: '智能对话',
-      clearChat: '清空对话',
-      exportImage: '导出图片',
-      exportImageEmpty: '暂无可导出内容',
-      exportImagePreparing: '正在生成对话长图…',
-      exportImageSuccess: '对话长图已导出',
-      exportImageFailed: '对话长图导出失败，请重试',
-      exportJSON: '导出 JSON',
-      exportMarkdown: '导出 Markdown'
+      more: '更多',
+      context: '上下文',
+      compact: '压缩上下文',
+      compacting: '正在压缩…',
+      agentMode: '智能对话'
     },
     quickLogin: {
       login: '快捷登录',
@@ -2943,7 +3114,10 @@ export default {
         team_deliver: '提交交付',
         team_hire: '添加队员',
         team_dismiss: '辞退队员',
-        team_snapshot: '保存工程快照',
+        team_snapshot: '保存项目快照',
+        pm_brief: '需求确认单',
+        pm_report: '提交阶段成果',
+        pm_ask: '请用户决定',
         ue_list: '查看列表',
         ue_project_asset_ranking: '统计资产占用',
         ue_find_heavy_assets: '查找大体积资产',
@@ -2963,7 +3137,7 @@ export default {
         asset_library_manager: '资产库管理',
         library_overview: '资产库概况',
         library_search: '搜索资产库',
-        switch_vault: '切换保管库',
+        switch_vault: '切换资产库',
         list_local_dir: '查看目录',
         read_local_file: '读取文件',
         find_local_files: '查找文件',
@@ -2992,9 +3166,9 @@ export default {
         ue_get_selection: '查看选中对象',
         ue_get_current_level: '查看当前关卡',
         ue_get_levels: '查看关卡列表',
-        ue_get_project_info: '查看工程信息',
+        ue_get_project_info: '查看项目信息',
         ue_get_config: '读取编辑器设置',
-        ue_content_search: '搜索工程资产',
+        ue_content_search: '搜索项目资产',
         ue_content_describe: '查看资产',
         ue_inspect_components: '查看组件',
         ue_light_census: '灯光普查',
@@ -3092,11 +3266,14 @@ export default {
       // 同一条对话已经有一轮在跑。不提 sessionId，也不提底下那个 IPC 通道叫什么 ——
       // 界面上「改方向」就是直接在输入框里继续打字
       sessionBusy: '此对话仍有一轮任务在运行。请等待其结束，或直接在输入框中输入调整指令。',
+      modelNotConfigured: '尚无可用的 AI 模型。请在「偏好设置 → 模型」中添加服务商并选择默认模型。',
       resume: '继续尝试',
       resumeProgress: '从断点继续执行…',
-      resumeFailed: '没能接着跑：{reason}',
+      resumeFailed: '无法从断点继续：{reason}',
       autoResume:
         '模型连接中断，{seconds} 秒后自动继续（第 {attempt}/{max} 次）。已完成的步骤不会重复执行。',
+      thinkingDowngraded: '{model} 的 {from} 思考档位请求被拒，已改用 {to}。',
+      thinkingDisabled: '{model} 的 {from} 思考档位请求被拒，已改为不思考。',
       modelRetry:
         '模型网关无响应（{model}：{reason}），已自动重发，正在等待。如持续出现，可停止后更换模型或渠道。',
       autoResumePersistent:
@@ -3114,6 +3291,7 @@ export default {
       providerAuthFailed: '模型服务商拒绝了本次请求',
       providerAuthFailedTitle: 'API 密钥无效或已过期',
       providerAuthFailedDesc: '请在 设置 → 模型 中检查该服务商的 API 密钥是否有误或已过期。',
+      openModelSettings: '打开模型设置',
       // 速率限制相关
       rateLimitExceeded: '请求过于频繁，请稍后再试',
       rateLimitTitle: '请求过于频繁',
@@ -3131,7 +3309,7 @@ export default {
       networkErrorDesc: '无法连接到模型服务。请检查网络、VPN、代理或模型来源地址。',
       usedSkills: '本轮使用的 Skills',
       userSkill: '用户 Skill',
-      projectSkill: '工程 Skill',
+      projectSkill: '项目 Skill',
       builtinSkill: '内置 Skill'
     },
     // 嵌入模式下右侧那块浏览器分屏
@@ -3147,7 +3325,13 @@ export default {
       stop: '停止加载',
 
       address: '网址',
-      addressPlaceholder: '输入网址',
+      addressPlaceholder: '搜索或输入网址',
+      resetZoom: '恢复默认大小',
+      closeBrowser: '关闭浏览器',
+      find: '在页面中查找',
+      findPrevious: '上一个',
+      findNext: '下一个',
+      findClose: '关闭查找',
       navigationFailed: '无法打开该网址，请检查地址或网络后重试。',
       actionFailed: '操作失败，请稍后重试。',
       busy: '助手正在使用浏览器，请在当前步骤完成后重试。',
@@ -3165,6 +3349,7 @@ export default {
       reject: '拒绝',
       allowForChat: '本对话内均允许',
       allowForever: '以后均允许',
+      goToChat: '前往',
       allowForeverHint: '所有对话中不再询问此操作。可在「设置 → AI 助手」中移除。',
       whatIsThis: '这是什么？',
       // 并行执行时可能同时有好几条在等，答完这条会接着弹下一条
@@ -3174,7 +3359,8 @@ export default {
       types: {
         browserAction: '访问网页',
         destructive: '不可撤销',
-        mutating: '会改动工程'
+        mutating: '会改动项目',
+        computer: '操作电脑'
       },
       // 工具名查得到人话就用人话（`assistant.changes.tools.*` 那张表），
       // 查不到退回工具名 —— 新工具忘了配文案时退化，而不是坏掉
@@ -3187,6 +3373,10 @@ export default {
         input: '即将向网页中的「{label}」填入以下内容',
         interactUnknown: '即将操作当前网页',
         generic: '即将执行网页操作：{tool}'
+      },
+      computer: {
+        app: '允许操作「{label}」？',
+        sendTo: '控件文字和截图将发送至：{recipient}'
       },
       rejected: '用户已拒绝执行此操作',
       timeout: '确认请求超时，操作已取消'
@@ -3240,7 +3430,7 @@ export default {
       failed: '3D 模型生成失败：{error}',
       timeout: '3D 模型生成超时：{error}',
       processingError: '处理生成结果时出错',
-      vaultPathNotFound: '未找到当前保管库路径',
+      vaultPathNotFound: '未找到当前资产库路径',
       successMessage:
         '✅ 3D 模型生成完成\n\n📝 提示词: {optimizedPrompt}\n{originalPromptLine}🆔 任务ID: {taskId}\n\n📦 模型已自动导入到 **AIGC\\模型\\taskId** 文件夹中。',
       originalPromptLine: '📋 原始提示词: {originalPrompt}\n',
@@ -3281,9 +3471,16 @@ export default {
       asset: '资产库',
       plugin: '插件',
       cli: '命令行',
+      remote: '远程控制',
       objectStorage: '对象存储',
       namingRules: '命名规则',
       about: '关于'
+    },
+    menuSearchNoMatch: '没有匹配的设置',
+    menuGroup: {
+      app: '应用',
+      ai: 'AI',
+      workspace: '项目与资产'
     },
     // AI 设置
     models: {
@@ -3291,7 +3488,6 @@ export default {
     },
     team: {
       title: '团队',
-      description: '团队模式中各模型的检测结论与任务记录',
       empty: '使用 /team 后，各模型的检测结论与任务记录将显示在此处。',
       note: '仅列出检测过或参与过任务的模型。打回指用户在任务板上重开的任务。',
       col: {
@@ -3343,7 +3539,7 @@ export default {
 
       fileAccessScopeUeOnly: '仅虚幻相关',
       fileAccessScopeFull: '整台电脑',
-      fileAccessScopeUeOnlyHint: '仅限已安装引擎、已导入工程及素材库；受保护的敏感目录除外。',
+      fileAccessScopeUeOnlyHint: '仅限已安装引擎、已导入项目及素材库；受保护的敏感目录除外。',
       fileAccessScopeFullHint: '允许访问本机文件，不含受保护的敏感目录。',
       editorScreenshot: '允许编辑器截图',
       editorScreenshotDesc: '允许获取虚幻编辑器画面。',
@@ -3360,10 +3556,22 @@ export default {
       browserAllowLocalNetwork: '允许浏览器访问局域网',
       browserAllowLocalNetworkDesc:
         '允许 Agent 浏览器打开本机与局域网地址（如 localhost、192.168.x.x），用于查看本地开发服务器。网页中的链接也将能访问这些地址。',
+      computerUse: '允许操作电脑',
+      computerUseDesc: '允许 AI 查看并操作本机其他程序的窗口。',
       alwaysAllowedTools: '已设为始终允许的操作',
       alwaysAllowedToolsDesc: '以下操作在所有对话中均不再请求确认。只读对话不受影响。',
       alwaysAllowedRemove: '移除',
       alwaysAllowedRemoveLabel: '移除「{name}」的始终允许',
+      hooks: {
+        title: 'Hook',
+        openPersonal: '打开个人配置',
+        openFailed: '打开失败：{error}',
+        projects: '项目',
+        trusted: '已信任',
+        denied: '不信任',
+        forget: '撤销',
+        forgetLabel: '撤销对「{name}」的设置'
+      },
       goalMaxRounds: '目标模式最大轮数',
       goalMaxRoundsDesc:
         '使用 /goal 时，复核未通过则继续修改，达到此轮数仍未完成则停止并交由用户处理。每轮额外进行一次复核，可能编译蓝图、运行 PIE。下一条消息起生效，范围 1–50。',
@@ -3400,7 +3608,6 @@ export default {
     // 个性化：我写给它的那段常驻说明
     personalization: {
       title: '个性化',
-      description: '工作背景与沟通偏好。',
       // 常驻说明
       instructionsTitle: '给助手的说明',
       instructionsDesc: '应用于所有对话的长期偏好。',
@@ -3413,7 +3620,6 @@ export default {
     // 技能：它会做哪些事，以及它自己学会的那些
     tools: {
       title: '工具',
-      description: '可用工具及其提供给模型的方式。',
       toolSearchTitle: '工具提供方式',
       toolSearchBeta: '工具搜索（Beta）',
       toolSearchOn: '按需提供：由技能和搜索在需要时加载工具。',
@@ -3424,8 +3630,12 @@ export default {
       listNoteFull:
         '已开启 {on} / {total} 个，每次对话约增加 {tokens} token。已关闭的工具不提供给模型。',
       listNoteSearch: '常驻 {on} / {total} 个，每次对话约增加 {tokens} token；其余按需加载。',
+      listNoteFullNoCost: '已开启 {on} / {total} 个。已关闭的工具不提供给模型。',
+      listNoteSearchNoCost: '常驻 {on} / {total} 个，其余按需加载。',
       lockedHint: '不可撤销的工具无法关闭，此类工具由每一步的审批控制，而非本清单。',
       lockedToggleLabel: '{name}：不可撤销的工具不能关闭',
+      alwaysOnHint: '基础工具始终提供。',
+      alwaysOnToggleLabel: '{name}：基础工具不能关闭',
       categoryToggleLabel: '{name}：已开启 {on} / {total}',
       toggleLabel: '开关 {name}',
       searchPlaceholder: '搜索工具名或说明',
@@ -3468,7 +3678,6 @@ export default {
       learningAutoHint: '经验和技能均自动记录，保存后通知。',
       // 清单
       listTitle: '技能列表',
-      listNote: '查看、编辑或启用技能。启用状态下次任务生效。',
       searchPlaceholder: '搜索名称或说明',
       openFolder: '打开技能目录',
       loading: '正在读取…',
@@ -3546,7 +3755,6 @@ export default {
     // 经验库：做事时踩过又绕过去的坑（见 ProfileExperience.vue）
     experience: {
       title: '经验库',
-      description: '执行任务时遇到并已解决的问题。再次出现相同报错时自动提示，无效的经验自动淘汰。',
       listTitle: '全部经验',
       offNote: '「技能」页的自动记录已关闭：已有经验保留，但不再提示。',
       undo: '撤销上次整理',
@@ -3555,11 +3763,11 @@ export default {
         '上次整理于 {at}，新增 {added} 条、淘汰 {retired} 条。撤销后恢复到整理前的状态。',
       undone: '已撤销',
       undoFailed: '撤销失败：{reason}',
-      filter: { all: '全部', global: '通用', project: '工程' },
+      filter: { all: '全部', global: '通用', project: '项目' },
       showRetired: '显示已淘汰',
       loadFailed: '读取失败：{reason}',
       empty: '暂无经验。执行任务时遇到并已解决的问题将显示在此处。',
-      emptyProject: '此工程暂无经验。',
+      emptyProject: '此项目暂无经验。',
       layerGlobal: '通用',
       status: { trial: '试用中', proven: '已验证', retired: '已淘汰' },
       pinnedBadge: '固定',
@@ -3569,7 +3777,7 @@ export default {
         when: '触发条件',
         whenValue: '报错里含「{pattern}」',
         scope: '适用范围',
-        scopeGlobal: '所有工程',
+        scopeGlobal: '所有项目',
         scopeProject: '仅限 {name}',
         engines: '引擎版本',
         enginesOk: 'UE {versions} 成立',
@@ -3599,7 +3807,6 @@ export default {
     // 用量：从已有对话记录里算
     usage: {
       title: '用量',
-      description: 'AI 用量与改动统计。',
       overviewTitle: '总览',
       chartTitle: '按天',
       range: {
@@ -3625,8 +3832,6 @@ export default {
       cacheReadHint: '单价通常低一个量级',
       cacheHitRate: '缓存命中率',
       cacheHitRateHint: '命中部分不按全价计费',
-      uncachedMetricNote:
-        '此处 Token 不含缓存命中。缓存命中单价低一个量级，计入后图表将主要反映缓存读取量。',
       toolsPerTurn: '平均每轮 {count} 次',
       barTooltip:
         '{date}：{tokens} Token（另有 {cached} 缓存命中）· {turns} 轮 · 改动 {changes} 处',
@@ -3634,22 +3839,18 @@ export default {
       heatmapActive: '一年内使用了 {count} 天',
       heatmapLess: '少',
       heatmapMore: '多',
-      heatmapNote: '每格代表一天，颜色深浅表示所选指标的多少。',
       breakdownTitle: '构成',
       input: '新输入',
       output: '输出',
       cacheRead: '缓存命中',
       cacheWrite: '写入缓存',
-      breakdownNote:
-        '四项合计 {total} Token。各项单价不同：缓存命中最低，写入缓存略高于新输入，具体以服务商计费为准。',
       changesTitle: '完成的改动',
       changesApplied: '已完成操作',
-      changesAppliedHint: '成功修改工程的操作数',
+      changesAppliedHint: '成功修改项目的操作数',
       changesTargets: '涉及资产',
       changesTargetsHint: '同一资产多次修改只计一次',
       changesPerTurn: '平均每轮',
       changesPerTurnHint: '每轮完成的平均改动数',
-      changesNote: '只统计成功修改；脚本改动计入操作数，但不计入涉及资产数。',
       changesFailedNote: '另有 {count} 次修改失败，详情见操作记录。',
       changesEmpty: '该时间段内无改动记录。',
       toolsTitle: '操作记录',
@@ -3657,25 +3858,23 @@ export default {
       colCalls: '调用',
       colFailed: '失败',
       colMedian: '中位耗时',
-      toolsNote: '耗时包含等待确认的时间。',
       skillsTitle: '用过的技能',
       skillSource: {
         builtin: '内置',
         user: '自定义',
         unknown: '来源不详'
       },
-      projectsTitle: '按工程',
-      colProject: '工程',
+      projectsTitle: '按项目',
+      colProject: '项目',
       colTurns: '轮次',
       colTokens: 'Token（不含缓存）',
       colChanges: '改动',
-      noProject: '未关联工程',
+      noProject: '未关联项目',
       empty: '该时间段内无记录。'
     },
     // 知识库设置
     notebook: {
       title: '知识库',
-      description: '管理网页图片识别和搜索索引。',
       settingsTitle: '网页导入',
       autoTrain: '笔记自动索引',
       autoTrainDesc: '编辑笔记后自动更新索引，方便助手检索。',
@@ -3699,11 +3898,11 @@ export default {
       showDependenciesDesc: '在资产列表中显示自动收集的依赖资产（关闭后只显示手动导入的资产）',
       archiveImportAsk: '压缩包导入前询问',
       archiveImportAskDesc:
-        '将压缩包导入 UE 工程时，询问解压后导入还是原样复制（关闭后一律解压后导入）',
+        '将压缩包导入 UE 项目时，询问解压后导入还是原样复制（关闭后一律解压后导入）',
       showAssetVersion: '显示资产版本',
       showAssetVersionDesc: '鼠标悬停在资产卡片上时，在左上角显示保存该资产所用的引擎版本。',
       crossVaultSearch: '跨库搜索',
-      crossVaultSearchDesc: 'AI 助手查找素材时同时搜索其他保管库。关闭后仅搜索当前保管库。',
+      crossVaultSearchDesc: 'AI 助手查找素材时同时搜索其他资产库。关闭后仅搜索当前资产库。',
       defaultApps: '默认应用',
       selectApp: '选择应用程序',
       selectAppSuccess: '设置成功',
@@ -3734,11 +3933,7 @@ export default {
         resume: '继续',
         enableFailed: '开启失败：{error}',
         disableConfirm: '关闭会删除已有索引，重新开启需要重建。确定关闭？'
-      },
-      // 高级设置
-      advanced: '高级',
-      enableNetworkVault: '启用局域网协作库',
-      enableNetworkVaultDesc: '开启后，新建资产库时将显示网络协作库选项。'
+      }
     },
     objectStorage: {
       title: '对象存储',
@@ -3798,10 +3993,60 @@ export default {
       removedPartly: '已删除 {removed} 个，{failed} 个删除失败',
       removeFailed: '删除失败'
     },
+    remote: {
+      enable: '允许手机连接',
+      scan: '用 Rebox 扫码',
+      scope: '手机的权限',
+      routeLan: '局域网',
+      routeRelay: '外网',
+      relayNext: {
+        connect: '连接 Box Plan',
+        purchase: '购买套餐',
+        enable: '开启'
+      },
+      copyLink: '复制链接',
+      getApp: '获取 Rebox',
+      paired: '已连接 {name}',
+      noNetwork: '没有可用的网络',
+      advanced: '高级',
+      port: '端口',
+      portInUse: '端口 {port} 被占用，换一个端口',
+      portDenied: '端口 {port} 无法使用，换一个端口',
+      failed: '操作失败：{error}',
+      scopeRead: '只读',
+      scopeOperate: '可操作',
+      copied: '已复制',
+      copyFailed: '复制失败',
+      devices: '已配对设备',
+      noDevices: '没有已配对设备',
+      lastSeen: '最近使用：{time}',
+      revoke: '移除',
+      relayEnable: '通过中转连接',
+      relayUrl: '自建中转地址',
+      relaySecret: '自建中转密钥',
+      save: '保存',
+      relayStatus: {
+        off: '未开启',
+        noPlan: '需要先连接 Box Plan 账号',
+        noSecret: '填写自建中转的密钥',
+        connecting: '正在连接中转',
+        online: '已连接中转',
+        offline: '中转连接断开，正在重连',
+        unauthorized: '中转不接受当前 Key，检查 Box Plan 是否有效',
+        conflict: '这台主机的 ID 已被其他账号使用',
+        hostLimit: '该账号同时连接中转的电脑数已达上限',
+        quota: '本月中转流量已用完，局域网不受影响'
+      },
+      relayPlan: '{tier} · 本月 {used} / {limit}',
+      tier: {
+        free: '免费版',
+        plan: '订阅版'
+      },
+      upgrade: '升级'
+    },
     cli: {
       title: '命令行',
-      description: '从终端调用虚幻引擎能力，供外部 Agent 和自动化脚本使用',
-      intro: '终端操作引擎前请打开目标工程。帮助：uebox --help',
+      intro: '终端操作引擎前请打开目标项目。帮助：uebox --help',
       loading: '正在检查…',
       unavailable: '未找到命令行程序，请重新安装应用。',
       location: '程序位置',
@@ -3825,36 +4070,35 @@ export default {
     project: {
       title: '项目',
       openBehavior: '打开行为',
-      hideWindowOnLaunch: '打开工程后隐藏主界面',
-      hideWindowOnLaunchDesc: '打开工程后收起至托盘，后台任务继续运行。'
+      hideWindowOnLaunch: '打开项目后隐藏主界面',
+      hideWindowOnLaunchDesc: '打开项目后收起至托盘，后台任务继续运行。'
     },
     plugin: {
       title: '插件',
-      description: '虚幻引擎连接插件。',
       // 桥接状态。这一页原来一个状态都不显示，而 AI 连不上引擎时
       // 会把用户指到这儿来 —— 他到了却问不出「到底连上没有」
       status: '连接状态',
       bridgeState: '引擎桥接',
       bridgeOn: '正常',
       bridgeOff: '未运行',
-      bridgeListening: '已在端口 {port} 上等待引擎接入。',
+      bridgeListening: '等待虚幻引擎连接。',
+      bridgePort: '端口 {port}',
       bridgeOffline: '桥接未运行，虚幻引擎无法连接。',
       // 还没问到状态时用这两条 —— 没核实过就不许报「没运行」
       bridgeChecking: '读取中',
       bridgeUnknown: '正在读取桥接状态…',
-      connectedProjects: '已连接的工程',
-      connectedProjectsDesc:
-        '插件自动连接，断开后每 5 秒重试一次，无需手动连接。若工程已打开但数量始终为 0，通常是该工程未安装插件。',
+      connectedProjects: '已连接的项目',
+      connectedProjectsDesc: '项目已打开但未连接时，通常是该项目未安装插件。',
       injectionBehavior: '安装方式',
       resources: '相关资源',
       autoEnableUnrealAgentLink: '自动安装连接插件',
-      autoEnableUnrealAgentLinkDesc: '打开工程时安装并启用连接插件。',
+      autoEnableUnrealAgentLinkDesc: '打开项目时安装并启用连接插件。',
       autoEnableUnrealAgentLinkEnabled: '自动安装插件已开启',
       autoEnableUnrealAgentLinkDisabled: '自动安装插件已关闭',
       crashRecovery: '崩溃恢复',
       autoRecoverEditorCrash: '允许 Agent 重开崩溃的编辑器',
       autoRecoverEditorCrashDesc:
-        'Agent 操作期间编辑器崩溃时，由 Agent 决定是否重开：关闭崩溃报告窗口，备份未保存的自动存档，然后重新打开工程。手动操作期间的崩溃不处理。5 分钟内再次崩溃则不再重开。',
+        'Agent 操作期间编辑器崩溃时，由 Agent 决定是否重开：关闭崩溃报告窗口，备份未保存的自动存档，然后重新打开项目。手动操作期间的崩溃不处理。5 分钟内再次崩溃则不再重开。',
       repairCleanup: '清理旧版插件',
       repairCleanupDesc: '清理引擎目录中的旧版连接插件；请先关闭虚幻编辑器。',
       repairCleanupAction: '清理旧版插件',
@@ -4052,7 +4296,6 @@ export default {
     // 命名规则设置
     namingRules: {
       title: '命名规则',
-      description: '统一资产名称、类型识别和归属目录。',
       save: '保存',
       reset: '重置',
       reload: '重新加载',
@@ -4094,7 +4337,7 @@ export default {
         // 这张表管两件事：从电脑导入时落到哪，以及 AI 整理时判断「放错了没有」。
         // 所以别再叫「从电脑导入的目录」—— 那个名字盖不住第二个用途
         title: '资产归属目录',
-        description: '设置各类资产的目标目录，供电脑导入和 AI 整理工程使用。',
+        description: '设置各类资产的目标目录，供电脑导入和 AI 整理项目使用。',
         add: '添加映射',
         remove: '删除',
         assetType: '资产类型',
@@ -4136,7 +4379,7 @@ export default {
         title: '整理时的改名规则',
         // 这一块以前没有界面。它现在的用途是「AI 整理工程时照着改名」，
         // 所以说明要写清楚「在哪生效、在哪不生效」，否则用户会以为导入也按它走
-        description: '设置额外的改名规则，仅在 AI 整理工程时使用，导入时不生效。',
+        description: '设置额外的改名规则，仅在 AI 整理项目时使用，导入时不生效。',
         add: '添加规则',
         remove: '删除',
         name: '规则名称',
@@ -4449,9 +4692,6 @@ export default {
       },
       researchComplete: '研究完成，笔记已添加到知识库',
       researchFailed: '深度研究失败',
-      // 空状态
-      emptyTitle: '工作台输出将保存在此处',
-      emptyDesc: '添加来源后，可生成信息图、思维导图、测验等。',
       // 菜单操作
       rename: '重命名',
       renameSuccess: '重命名成功',
@@ -4464,8 +4704,8 @@ export default {
       briefFailedShort: '设计要点提炼失败',
       briefFailed: '提炼设计要点失败，请检查「轻量任务」模型配置后重试',
       outputsSaveFailed:
-        '产出保存到保管库失败，当前仅存于内存中，重启后将丢失。请检查保管库是否可写',
-      outputsInterruptedByVaultSwitch: '切换保管库已中断正在生成的产出，如有需要请重新生成',
+        '产出保存到资产库失败，当前仅存于内存中，重启后将丢失。请检查资产库是否可写',
+      outputsInterruptedByVaultSwitch: '切换资产库已中断正在生成的产出，如有需要请重新生成',
       sourcesOverBudgetShort: '来源超出模型上下文',
       sourcesOverBudget:
         '所有来源均超出当前模型的上下文预算（{budget} 字），无法送入。请更换上下文窗口更大的模型，或将来源拆分后重试',
@@ -4500,8 +4740,8 @@ export default {
     // 添加来源弹窗
     addSource: {
       title: '添加来源',
-      description: '添加来源后，虚幻盒子可基于这些信息回答问题。',
-      examples: '（示例：UE 学习笔记、项目文档、会议记录等）',
+      urlLabel: '网址',
+      wechatLabel: '微信公众号文章链接',
       /*
        * 从工程里抓东西进知识库这一路的提示和来源标题。
        *
@@ -4554,9 +4794,7 @@ export default {
         title: '上传来源',
         dragHint: '拖放文件夹或',
         selectFile: '选择文件',
-        suffix: '，即可上传',
-        supportedTypes:
-          '支持的文件类型: PDF, Word（doc, docx）, Excel（xlsx, xls）, csv, txt, Markdown, 图片（jpg, jpeg, png, gif, bmp, webp, ico, tif, tiff, heic, heif, jp2）, 视频（mp4, avi, mov, mkv, wmv, flv, webm, m4v, 3gp）, 音频（mp3, wav, flac, ogg, m4a, aac, wma, opus, aiff, ape）'
+        suffix: '，即可上传'
       },
       ue: {
         title: 'UE 项目',
@@ -4587,8 +4825,6 @@ export default {
         youtubeLabel: 'YouTube URL',
         youtubeHint: '输入 YouTube 视频链接',
         bilibiliLabel: 'Bilibili URL',
-        bilibiliHint:
-          '输入 Bilibili 视频链接，将自动公开分析视频内容，该功能为第三方提供的实验功能，不保证可用性',
         wechatLabel: '微信公众号文章链接',
         wechatHint: '输入微信公众号文章链接，将自动提取文章内容并转换为 Markdown 格式'
       },
@@ -4633,13 +4869,17 @@ export default {
   },
   // 笔记编辑器
   noteEditor: {
-    saveFailedAlert: '该段内容保存失败。请检查保管库是否存在、是否被其他程序占用，然后重试。',
+    markdownPaste: {
+      detected: '粘贴的内容为 Markdown 格式',
+      convert: '转换格式'
+    },
+    saveFailedAlert: '该段内容保存失败。请检查资产库是否存在、是否被其他程序占用，然后重试。',
     retrySave: '重试保存',
     emptyTitle: '没有打开任何笔记',
     emptyDesc: '从资产库或知识库中打开笔记',
     video: {
       unsupportedFormat: '不支持播放此格式（{ext}），请先转换为 MP4 或 WebM',
-      saveFailed: '视频保存到保管库失败',
+      saveFailed: '视频保存到资产库失败',
       playFailed: '视频无法播放，文件可能已被移动或删除'
     },
     newNote: '新笔记',
@@ -4755,6 +4995,9 @@ export default {
   },
   externalTeams: {
     title: '外部团队',
+    driven: '外部驱动的对话',
+    unavailable: '暂时无法读取这条外部对话的任务板',
+    retry: '重试',
     intro:
       'Claude Code 当大脑、盒子当工作室的团队。思考花的是 Claude Code 的额度，盒子只记任务板、留言、快照和验收。',
     empty: '还没有外部团队',
@@ -4774,8 +5017,7 @@ export default {
   },
   serverManagement: {
     header: {
-      title: '资产节点管理',
-      subtitle: '管理 standalone 节点连接、Vault 与平台授权'
+      title: '资产节点管理'
     },
     status: {
       connected: '已连接',
@@ -4810,7 +5052,7 @@ export default {
       addRootTitle: '新增资产路径（分组层）',
       rootButton: '资产路径',
       createButton: '新建资产库',
-      rootNamePlaceholder: '显示名称（如 工程库，留空取目录名）',
+      rootNamePlaceholder: '显示名称（如 项目库，留空取目录名）',
       rootPathPlaceholder: '服务器路径（必填，如 /volume1/UE资产库/Project）',
       creating: '创建中...',
       create: '创建',
@@ -4831,7 +5073,9 @@ export default {
       removeTitle: '移除资产路径',
       changeRootTitle: '变更所属资产路径（不移动文件）',
       byPathOption: '（按路径归属）',
-      deleteTitle: '删除资产库'
+      deleteTitle: '删除资产库',
+      delete: '删除',
+      removeRootConfirm: '确定移除资产路径「{name}」吗？磁盘上的目录不会被删除，仅不再作为分组。'
     },
     member: {
       sectionTitle: '成员',
@@ -4857,7 +5101,16 @@ export default {
       nameRequired: '名称不能为空',
       memberCredentialsRequired: '请输入成员账号和密码',
       memberSaveFailed: '成员保存失败',
-      memberSaved: '成员已保存'
+      memberSaved: '成员已保存',
+      operationFailed: '操作失败',
+      rootCreated: '资产路径已创建',
+      renamed: '已重命名',
+      rootRemoved: '资产路径已移除',
+      rootChanged: '归属已变更',
+      rootReset: '已恢复为按路径归属',
+      rootChangeFailed: '变更失败',
+      vaultDeleted: '资产库「{name}」已删除',
+      deleteFailed: '删除失败'
     }
   },
   aigcImagePanel: {
@@ -5132,8 +5385,8 @@ export default {
   },
   libraryBrowser: {
     saveAlert: {
-      title: '{count} 项保存到保管库失败',
-      desc: '后续编辑也将无法保存。常见原因：已切换保管库，或包目录在资源管理器中被重命名或移动。',
+      title: '{count} 项保存到资产库失败',
+      desc: '后续编辑也将无法保存。常见原因：已切换资产库，或包目录在资源管理器中被重命名或移动。',
       retry: '重试保存'
     },
     allFolders: '全部',
@@ -5151,8 +5404,9 @@ export default {
     colInfo: '信息',
     colTags: '标签',
     loading: '加载中…',
-    emptyTitle: '用于存放可复用的资产',
-    emptyHint: '新建条目，或将文件拖入左侧文件夹',
+    emptyTitle: '{library}为空',
+    emptyFolderTitle: '这个文件夹是空的',
+    filteredEmptyTitle: '没有符合条件的条目',
     clearSearch: '清除搜索',
     folderSection: '文件夹',
     createFolder: '新建文件夹',
@@ -5204,7 +5458,6 @@ export default {
       modalTitle: '新建蓝图',
       nameLabel: '蓝图名称',
       namePlaceholder: '默认：新建蓝图节点',
-      advancedHint: '蓝图类型、引擎版本、描述',
       advancedToggle: '高级设置',
       typeLabel: '蓝图类型',
       engineLabel: '引擎版本',
@@ -5221,13 +5474,14 @@ export default {
       typeLabel: '集合'
     },
     menu: {
-      changeCover: '🖼 修改封面',
-      recordCover: '⏺ 录制封面',
-      resetCover: '↺ 恢复默认封面',
-      editInfo: '✎ 编辑信息',
-      unfavorite: '☆ 取消收藏',
-      favorite: '★ 收藏',
-      delete: '✕ 删除'
+      open: '打开',
+      changeCover: '修改封面',
+      recordCover: '录制封面',
+      resetCover: '恢复默认封面',
+      editInfo: '编辑信息',
+      unfavorite: '取消收藏',
+      favorite: '收藏',
+      delete: '删除'
     },
     list: {
       colName: '名称',
@@ -5342,6 +5596,9 @@ export default {
     }
   },
   aigcImageHistoryPanel: {
+    error: {
+      cancelledByUser: '生成已取消'
+    },
     status: {
       generating: '生成中 {progress}%',
       pending: '排队中',
@@ -5523,11 +5780,12 @@ export default {
     actions: {
       newMaterial: '新建材质',
       createMaterialConfirm: '创建材质',
+      open: '打开',
       favorite: '收藏',
       unfavorite: '取消收藏',
       textures: '贴图',
       editInfo: '编辑信息',
-      removeFromLibrary: '移出材质库'
+      removeFromLibrary: '删除'
     },
     collection: {
       badge: '集合',
@@ -5556,7 +5814,6 @@ export default {
     form: {
       nameLabel: '材质名称',
       namePlaceholder: '默认：新建材质节点',
-      advancedHint: '材质类型、描述',
       advancedToggle: '高级设置',
       typeLabel: '材质类型',
       descriptionLabel: '描述 (可选)',
@@ -5584,15 +5841,14 @@ export default {
       invalidName: '名称无效或路径已存在',
       createdDraft: '已创建材质草稿',
       updatedInfo: '已更新材质信息',
-      removed: '已移出材质条目',
+      removed: '材质已删除',
       collectionCreated: '已创建材质集合',
       addedToCollection: '已加入材质集合'
     },
     removeConfirm: {
-      title: '移出材质库？',
-      content:
-        '“{name}”将从离线材质库中移除。此操作只影响虚幻盒子的本地库记录，不会删除外部工程文件。',
-      okText: '移出'
+      title: '删除材质？',
+      content: '「{name}」将从材质库中删除，外部项目文件不受影响。',
+      okText: '删除'
     }
   },
   tiptapToolbar: {
@@ -5613,38 +5869,38 @@ export default {
     addLink: '添加链接'
   },
   vaultManagerCreateVaultModal: {
-    title: '创建新保管库',
+    title: '新建资产库',
     form: {
-      nameLabel: '保管库名称',
-      namePlaceholder: '请输入保管库名称',
+      nameLabel: '资产库名称',
+      namePlaceholder: '请输入资产库名称',
       descriptionLabel: '描述',
-      descriptionPlaceholder: '请输入保管库描述（可选）',
+      descriptionPlaceholder: '请输入资产库描述（可选）',
       locationLabel: '存储位置',
       defaultLocation: '默认位置',
       defaultLocationDesc: '存储在应用数据目录下',
       customLocation: '自定义位置',
       customLocationDesc: '选择自定义的存储位置',
       customPathLabel: '自定义路径',
-      customPathPlaceholder: '请选择保管库存储路径',
+      customPathPlaceholder: '请选择资产库存储路径',
       selectPathButton: '选择路径',
-      pathPreview: '保管库将创建在: {path}'
+      pathPreview: '资产库将创建在：{path}'
     },
     rules: {
-      nameRequired: '请输入保管库名称',
-      nameLength: '保管库名称长度应在1-50个字符之间',
-      pathRequired: '请选择保管库路径'
+      nameRequired: '请输入资产库名称',
+      nameLength: '资产库名称长度应在1-50个字符之间',
+      pathRequired: '请选择资产库路径'
     },
     dialog: {
-      title: '选择保管库存储位置',
+      title: '选择资产库存储位置',
       buttonLabel: '选择此位置'
     },
     messages: {
       selectPathFailed: '选择路径失败',
       pathValidationFailed: '路径验证失败',
       invalidPath: '请选择有效的存储路径',
-      createSuccess: '保管库"{name}"创建成功',
+      createSuccess: '资产库「{name}」创建成功',
       createFailed: '创建失败: {error}',
-      createVaultFailed: '创建保管库失败'
+      createVaultFailed: '创建资产库失败'
     }
   },
   conflictResolveModal: {
@@ -5685,19 +5941,19 @@ export default {
     rotated: '已重新生成，请将新码发送给同事',
     shareWriteLabel: '允许共享目录中的同事写入',
     shareWriteHint: '勾选后，可访问此共享文件夹的电脑将自动获得写入权限，无需手动填写访问码',
-    notServer: '当前保管库不是主机模式，没有配对码',
+    notServer: '当前资产库不是主机模式，没有配对码',
     authRequired: '需要资产库访问码，请向主机索取配对码后填写',
     authInvalid: '资产库访问码不正确，请向主机确认'
   },
   createVaultModal: {
     header: {
-      title: '新建资产库',
-      subtitle: '创建新的资源索引以管理文件'
+      title: '新建资产库'
     },
     form: {
       nameLabel: '名称',
-      namePlaceholder: '例如：3D 模型库, 2024 项目素材...',
-      modeLabel: '模式'
+      namePlaceholder: '例如：3D 模型库',
+      modeLabel: '模式',
+      moreModes: '加入团队或连接共享库'
     },
     mode: {
       reference: {
@@ -5707,13 +5963,11 @@ export default {
       },
       backup: {
         title: '复制并归档',
-        desc: '将文件完整复制到库中，实现独立备份。',
-        hint: '源文件变动不会影响库内资产。'
+        desc: '将文件完整复制到库中，实现独立备份。'
       },
       network: {
         title: '网络协作库',
-        desc: '连接局域网共享，多人协作管理。',
-        hint: '多人可同时访问，支持协作管理资产。'
+        desc: '连接局域网共享，多人协作管理。'
       }
     },
     path: {
@@ -5726,7 +5980,7 @@ export default {
       tabSmb: 'SMB 共享',
       tabNas: '资产服务器',
       pathLabel: '网络路径',
-      pathPlaceholder: '例如：\\\\192.168.1.100\\Assets',
+      pathPlaceholder: '例如：{example}',
       authButton: '输入凭据',
       checking: '正在检测网络路径...',
       accessibleWritable: '路径可访问，有写入权限',
@@ -5748,8 +6002,7 @@ export default {
       apiKeyPlaceholder: '无 KEY 时仅可浏览，有 KEY 才能上传/覆盖',
       browsePathLabel: '共享浏览路径',
       optionalHint: '可选',
-      browsePathPlaceholder: '例如：\\\\192.168.1.100\\Assets，仅用于跳转到服务器目录',
-      browsePathTip: '仅用于“打开本地路径/定位文件”。资产服务器模式建议填写可访问的 SMB 共享路径。'
+      browsePathPlaceholder: '例如：{example}，仅用于跳转到服务器目录'
     },
     remote: {
       selectVaultLabel: '选择资产库',
@@ -5769,16 +6022,16 @@ export default {
     footer: {
       cancelButton: '取消',
       creating: '创建中...',
-      createButton: '立即创建'
+      createButton: '创建'
     },
     errors: {
       nameRequired: '请输入资产库名称',
       nameTooShort: '资产库名称至少需要2个字符',
-      nameInvalidChars: '资产库名称不能包含特殊字符 < > : " / \\ | ? *',
-      nameInvalidCharsShort: '名称不能包含特殊字符 < > : " / \\ | ? *',
+      nameInvalidChars: '资产库名称不能包含特殊字符 {chars}',
+      nameInvalidCharsShort: '名称不能包含特殊字符 {chars}',
       selectPathFailed: '选择路径失败',
       networkPathRequired: '请输入网络路径',
-      networkPathFormat: '网络路径需以 \\\\ 开头',
+      networkPathFormat: '网络路径需以 {prefix} 开头',
       browsePathFormat: '共享浏览路径需为 UNC 或绝对路径',
       connectFailed: '连接失败',
       connectFailedCheckAddress: '连接失败，请检查地址是否正确',
@@ -5791,14 +6044,14 @@ export default {
       nameAlreadyExists: '名称 "{name}" 已存在，请使用其他名称'
     },
     dialog: {
-      selectPathTitle: '选择保管库存储位置',
+      selectPathTitle: '选择资产库存储位置',
       selectPathButton: '选择此位置'
     },
     confirm: {
       deleteWithApiKey:
-        '确定要从服务器上删除资产库「{name}」吗？\n\n⚠️ 已检测到 API 密钥，将同时删除物理文件。',
+        '确定要从服务器删除资产库「{name}」吗？已填写管理员密钥，服务器上的文件将一并删除。',
       deleteWithoutApiKey:
-        '确定要从服务器上删除资产库「{name}」吗？\n\n注意：此操作仅注销服务器上的资产库记录，不会删除物理文件。'
+        '确定要从服务器删除资产库「{name}」吗？仅移除服务器上的资产库记录，服务器上的文件保留。'
     },
     toast: {
       nodeClaimed: '资产节点已认领',
@@ -5915,6 +6168,8 @@ export default {
       unmute: '恢复收音',
       muted: '已暂停收音，后台任务继续运行',
       retry: '重试连接',
+      unconfigured: '未配置实时语音模型',
+      openModelSettings: '打开模型设置',
       boundCall: '语音通话：{name}',
       interruptByVoice: '直接说话或点击即可打断',
       // 说清「一直听着」——用户得知道麦克风现在是开的
@@ -5952,7 +6207,6 @@ export default {
     },
     skillMenu: {
       title: '命令与技能',
-      hint: '↑↓ 选择 · Enter 调用',
       loading: '正在读取已安装技能…',
       loadFailed: '技能列表读取失败',
       retry: '重试',
@@ -5960,7 +6214,6 @@ export default {
       groupCommands: '命令',
       groupSkills: '技能',
       attach: '添加文件',
-      attachHint: '图片、文档、表格、音视频',
       plusTooltip: '添加文件、命令与技能',
       source: {
         user: '用户',
@@ -5972,6 +6225,8 @@ export default {
       goal: '目标模式 —— 完成后自动复核，未达成则继续修改',
       team: '团队模式 —— 交给它一个复杂任务，自动组队直至交付可玩版本',
       teamArg: '<复杂团队任务>',
+      pm: '项目经理模式 —— 先确认需求，按阶段交付，由你签收',
+      pmArg: '<需求或需求文档>',
       image: '切换到图片生成模式',
       compact: '压缩当前对话历史，释放上下文空间',
       goalArg: '<目标>',
@@ -5989,6 +6244,7 @@ export default {
       empty: '暂无可用的 Agent 模型',
       configure: '前往模型设置',
       required: '请先选择可用模型，草稿和附件已保留',
+      requiredNoDraft: '请先选择可用模型',
       loadFailed: '模型列表读取失败，点击重试',
       busy: '当前任务结束后可切换 Agent 模型',
       switched: '已切换至 {model}',
@@ -6007,15 +6263,16 @@ export default {
       label: '思考程度',
       processing: '思考中...',
       finished: '思考过程',
-      autoDesc: '使用模型默认设置',
-      offDesc: '关闭推理',
-      minimalDesc: '最低限度推理',
-      lowDesc: '低强度推理',
-      mediumDesc: '中等强度推理',
-      highDesc: '高强度推理',
-      xhighDesc: '超高强度推理',
-      maxDesc: '最高强度推理',
-      clamped: '{model} 不支持 {chosen} 档位，本次按 {actual} 执行',
+      levels: {
+        auto: '自动',
+        off: '关闭',
+        minimal: '最低',
+        low: '低',
+        medium: '中',
+        high: '高',
+        xhigh: '极高',
+        max: '最高'
+      },
       fast: '快速',
       fastDesc: '响应更快，额度消耗约 2 倍'
     },
@@ -6023,27 +6280,25 @@ export default {
       readOnlyLabel: '只读',
       readOnlyDesc: '仅查看和分析，无修改权限',
       askLabel: '请求批准',
-      askDesc: '修改工程和资产时始终询问',
-      autoEditLabel: '帮我批准',
-      autoEditDesc: '仅对检测到的风险操作请求批准',
+      askDesc: '修改项目和资产时始终询问',
+      autoEditLabel: '自动批准',
+      autoEditDesc: '仅风险操作需要批准',
       yoloLabel: '完全访问权限',
-      yoloDesc: '可不受限制地修改工程、资产和本地文件',
+      yoloDesc: '可不受限制地修改项目、资产和本地文件',
       // 开启完全访问权限前的二次确认。参考 Codex 的做法：
       // 这一步不是走流程，是让用户真的看清自己在放开什么
       confirmTitle: '开启完全访问权限？',
-      confirmIntro: '虚幻盒子将无需批准即可对工程和本机执行以下操作，包括但不限于：',
-      confirmProject: '虚幻工程',
+      confirmIntro: '虚幻盒子将无需批准即可对项目和本机执行以下操作，包括但不限于：',
+      confirmProject: '虚幻项目',
       confirmProjectDesc: '创建、修改、删除关卡中的 Actor、蓝图、材质与资产',
       confirmFile: '文件和资产库',
       confirmFileDesc: '读取、写入、移动或删除资产库中的文件',
       confirmCommand: '引擎命令与脚本',
       confirmCommandDesc: '执行控制台命令、运行 Python 脚本、启用或停用插件',
-      confirmRisk: '可能导致资产被误删或工程被损坏。此设置可随时改回。',
+      confirmRisk: '可能导致资产被误删或项目被损坏。此设置可随时改回。',
       confirmOk: '确认',
       confirmCancel: '取消'
     },
-    contextUsage: '上下文 {used} / {total}（{percent}），超出后会自动压缩',
-    contextTitle: '上下文窗口',
     compactDone: '已压缩：{before} → {after}',
     compactReason: {
       busy: '当前对话正在处理中，请稍后再压缩',
@@ -6066,10 +6321,10 @@ export default {
     steerProjectMismatchQueued:
       '这条插话是在「{snapshotProject}」下发的，正在进行的这一轮在「{runProject}」上。这一轮结束后，它会按「{snapshotProject}」发出',
     steerNoProjectRestored:
-      '这条插话是在「{snapshotProject}」下发的，正在进行的这一轮未连接工程，没有送进去，内容已放回输入框',
+      '这条插话是在「{snapshotProject}」下发的，正在进行的这一轮未连接项目，没有送进去，内容已放回输入框',
     steerNoProjectQueued:
-      '这条插话是在「{snapshotProject}」下发的，正在进行的这一轮未连接工程。这一轮结束后，它会按「{snapshotProject}」发出',
-    steerOtherProject: '另一个工程',
+      '这条插话是在「{snapshotProject}」下发的，正在进行的这一轮未连接项目。这一轮结束后，它会按「{snapshotProject}」发出',
+    steerOtherProject: '另一个项目',
     queueAction: '排队',
     queueCancel: '取消此条',
     queueSteerNow: '现在插话',
@@ -6221,24 +6476,24 @@ export default {
     allEngineVersions: '全部 UE 版本',
     unknownEngineVersion: '版本未知',
 
-    targetNotConnected: '该工程尚未在 UE 中打开。此类文件需经 UE 转换后才能导入。',
+    targetNotConnected: '该项目尚未在 UE 中打开。此类文件需经 UE 转换后才能导入。',
     // 模型、贴图这类文件要靠 UE 转换：选中的工程没开着时，按钮直接替用户打开再接着导
     notOpened: '未打开',
-    openAndImport: '打开工程并导入',
+    openAndImport: '打开项目并导入',
     waitingForEditorButton: '等待 UE 启动…',
-    needsEditorNote: '{format} 需经 UE 转换，将先在 UE 中打开该工程',
+    needsEditorNote: '{format} 需经 UE 转换，将先在 UE 中打开该项目',
     waitingForEditor: '正在打开「{name}」，UE 启动完成后将自动开始导入。',
-    editorWaitTimeout: 'UE 长时间未连接到虚幻盒子。请确认工程已在 UE 中打开，然后重试。',
+    editorWaitTimeout: 'UE 长时间未连接到虚幻盒子。请确认项目已在 UE 中打开，然后重试。',
     alreadyRunningNotConnected:
-      '该工程已在 UE 中打开，但未连接到虚幻盒子，通常是因为 UnrealAgentLink 插件未启用。请启用插件并重启编辑器后重试。',
-    openProjectFailed: '打开工程失败：{error}',
-    uprojectMissing: '未找到该工程的 .uproject 文件，文件可能已被移动或删除。',
-    pluginNotInstalled: 'UnrealAgentLink 插件未安装，该工程无法连接到虚幻盒子：{error}',
-    addProject: '添加工程',
+      '该项目已在 UE 中打开，但未连接到虚幻盒子，通常是因为 UnrealAgentLink 插件未启用。请启用插件并重启编辑器后重试。',
+    openProjectFailed: '打开项目失败：{error}',
+    uprojectMissing: '未找到该项目的 .uproject 文件，文件可能已被移动或删除。',
+    pluginNotInstalled: 'UnrealAgentLink 插件未安装，该项目无法连接到虚幻盒子：{error}',
+    addProject: '添加项目',
     selected: '已选择',
     preparing: '准备中…',
-    loadingProjects: '正在读取工程…',
-    loadProjectsFailed: '读取工程列表失败',
+    loadingProjects: '正在读取项目…',
+    loadProjectsFailed: '读取项目列表失败',
     retry: '重试',
     sourceItems: '导入 {count} 项（文件夹包含其中的资产）',
     sourceName: '导入：{name}',
@@ -6255,14 +6510,14 @@ export default {
     compatibilityDetails:
       '{project} 为 UE {version}，以下 {count} 项需要更高版本：{assets}。仍然导入仅会原样复制文件，不做版本转换，在 UE 中通常无法打开。',
     blockedAssetsOverflow: '{assets}，等 {rest} 项',
-    chooseCompatibleProject: '更换工程',
+    chooseCompatibleProject: '更换项目',
     importCompatibleOnly: '仅导入其余项',
     forceImport: '仍然导入',
     forceImportAll: '仍然全部导入',
     missingPlugins: {
       title: '需启用 {count} 个插件',
       desc: '导入的资产依赖以下引擎插件，{project} 尚未启用。未启用时，蓝图编译将报告「无效类型」「找不到函数」等错误。',
-      restartHint: '将写入工程的 .uproject，重启虚幻编辑器后生效。',
+      restartHint: '将写入项目的 .uproject，重启虚幻编辑器后生效。',
       enable: '启用插件',
       later: '暂不启用',
       done: '已启用 {count} 个插件，重启虚幻编辑器后生效',
@@ -6272,19 +6527,19 @@ export default {
       unavailableTitle: '本机缺少 {count} 项',
       unavailableDesc: '虚幻盒子无法自动启用以下项，安装前相关蓝图将无法打开：',
       fromProject: '来自「{project}」',
-      projectCode: '「{project}」的工程 C++ 代码',
-      projectCodeUnknown: '原工程的 C++ 代码',
-      onlyModuleName: '仅知模块名，可能来自第三方插件或原工程的 C++ 代码',
+      projectCode: '「{project}」的项目 C++ 代码',
+      projectCodeUnknown: '原项目的 C++ 代码',
+      onlyModuleName: '仅知模块名，可能来自第三方插件或原项目的 C++ 代码',
       openFab: '在 Fab 上查看',
-      unavailableHint: '安装插件后重启编辑器；原工程的 C++ 代码需连同源码一并复制并编译。',
+      unavailableHint: '安装插件后重启编辑器；原项目的 C++ 代码需连同源码一并复制并编译。',
       gotIt: '知道了'
     },
 
-    title: '导入到工程',
+    title: '导入到项目',
     archive: {
       title: '检测到压缩包',
       question: '选择「{name}」的导入方式',
-      extractOption: '解压后导入：内容解压至工程 Content 目录，可直接在 UE 中查看',
+      extractOption: '解压后导入：内容解压至项目 Content 目录，可直接在 UE 中查看',
       copyOption: '原样复制：将压缩包复制到 Content/Imported，需自行解压',
       extractAction: '解压后导入',
       copyAction: '原样复制',
@@ -6308,12 +6563,12 @@ export default {
     },
     unnamedProject: '未命名项目',
     connected: '已连接',
-    emptyNoMatch: '没有匹配的工程',
-    emptyNoProjects: '暂无工程，请点击右上角「添加工程」',
-    emptyNoProjectsInGroup: '该分组中暂无工程',
+    emptyNoMatch: '没有匹配的项目',
+    emptyNoProjects: '暂无项目，请点击右上角「添加项目」',
+    emptyNoProjectsInGroup: '该分组中暂无项目',
     cancel: '取消',
     confirm: '确认',
-    importPathTooltip: '资产在工程中的导入路径，例如 Imported',
+    importPathTooltip: '资产在项目中的导入路径，例如 Imported',
     importPathLabel: '导入路径',
     normalizedImport: '规范化导入',
     fileTypes: {
@@ -6341,7 +6596,7 @@ export default {
     keepNative: '保留原格式',
     normalizedImportOnlyUAsset: '规范化导入仅支持 .uasset / .umap 文件',
     normalizedImportTooltip: '将资产规范化导入到 {path}',
-    taskName: '导入 {count} 个资产到工程',
+    taskName: '导入 {count} 个资产到项目',
     unknownProject: '未知项目',
     stagePreparing: '正在准备导入…',
     importFailed: '导入失败',
@@ -6349,9 +6604,9 @@ export default {
     copyingFiles: '{base} · 已写入 {files}/{totalFiles} 个文件（{bytes}/{totalBytes}）',
     stageCancelling: '正在中止，等待当前文件写入完成…',
     doneCancelled: '已中止：成功 {success}，已存在 {existing}',
-    projectPathNotFound: '未找到工程路径',
+    projectPathNotFound: '未找到项目路径',
     copyFailed: '复制失败：{name}',
-    copiedToProject: '已复制 {count} 个文件到工程',
+    copiedToProject: '已复制 {count} 个文件到项目',
     copyFailedCount: '{count} 个文件复制失败',
     copyError: '复制文件失败：{error}',
     ueNotConnectedFile: 'UE 未连接，无法导入 {name}',
@@ -6366,14 +6621,14 @@ export default {
     ueNotConnected: 'UE 未连接',
     ueNotConnectedImportFailed: 'UE 未连接，无法导入',
     copyingUnrealAssets: '正在复制虚幻资产…',
-    assetExists: '资产已存在于工程中',
+    assetExists: '资产已存在于项目中',
     doneCopied: '已复制 {copied}/{total} 个文件',
     importException: '导入异常',
-    selectProjectFirst: '请先选择工程',
+    selectProjectFirst: '请先选择项目',
     noImportableAssets: '没有可导入的资产',
     needUEConnection: {
       title: '需要连接 UE',
-      content: '规范化导入需要连接 UE 引擎，请先在工程中启用虚幻盒子插件并打开工程。',
+      content: '规范化导入需要连接 UE 引擎，请先在项目中启用虚幻盒子插件并打开项目。',
       okText: '知道了'
     },
     folderKeyNotFound: '未找到文件夹标识',
@@ -6385,12 +6640,12 @@ export default {
     normalizedImportFailed: '规范化导入失败',
     normalizedImportException: '规范化导入异常：{error}',
     pluginPathNotFound: '未找到插件文件路径',
-    vaultPathNotFound: '未找到保管库根路径',
+    vaultPathNotFound: '未找到资产库根路径',
     pluginFolderKeyNotFound: '未找到插件文件夹标识',
     pluginFolderEmpty: '插件文件夹为空',
     assetPathNotFound: '未找到资产路径',
     pluginDirNotFound: '未找到插件目录',
-    sourceOrProjectPathNotFound: '未找到插件源目录或工程路径',
+    sourceOrProjectPathNotFound: '未找到插件源目录或项目路径',
     pluginImported: '插件 {name} 已导入到 {path}',
     pluginImportFailed: '插件导入失败：{error}',
     unknownError: '未知错误',
@@ -6492,7 +6747,11 @@ export default {
     }
   },
   bridgeBanner: {
-    title: '引擎桥接启动失败'
+    title: '虚幻引擎连接不可用',
+    portInUse: '端口 {port} 已被占用。请关闭占用该端口的程序或其他虚幻盒子窗口，然后点击「重试」。',
+    noPermission: '没有权限使用端口 {port}。请重启虚幻盒子。',
+    retry: '重试',
+    retryFailed: '端口仍不可用'
   },
   modelViewer: {
     loading: '正在加载模型…',
@@ -6632,11 +6891,12 @@ export default {
     uploadFailed: '{name} 上传失败'
   },
   assistantTopNav: {
-    noConnectedProjects: '当前没有已连接工程',
+    noConnectedProjects: '当前没有已连接项目',
     // 右上角的对话工程标签
     sessionProject: {
       none: '未归属项目',
-      pick: '归入项目'
+      pick: '归入项目',
+      current: '当前项目'
     },
     // 顶栏状态监控（工程胶囊左边那个心跳按钮）
     statusMonitor: {
@@ -6650,7 +6910,7 @@ export default {
       updatedAt: '更新于 {time}',
       loading: '正在读取…',
       loadFailed: '读取编辑器状态失败，请稍后点击刷新重试。',
-      pluginOutdated: '工程里的 UnrealAgentLink 插件版本较旧，更新插件并重启编辑器后可用。',
+      pluginOutdated: '项目里的 UnrealAgentLink 插件版本较旧，更新插件并重启编辑器后可用。',
       pending: '暂无数据',
       unsupported: '此版本不提供',
       unit: {
@@ -6693,8 +6953,8 @@ export default {
     footerNote: 'NotebookLM 提供的内容未必准确，因此请仔细核查回答内容。'
   },
   projectSelectModal: {
-    title: '发现多个工程',
-    description: '在目录 "{path}" 中发现了 {count} 个工程，请选择要导入的工程：',
+    title: '发现多个项目',
+    description: '在目录 "{path}" 中发现了 {count} 个项目，请选择要导入的项目：',
     selectAll: '全选',
     cancel: '取消',
     importSelected: '导入选中 ({count})'
@@ -6729,7 +6989,7 @@ export default {
     },
     matchCount: '{matched} / {total}',
     usageTitle: '本库有 {count} 个资产使用此标签',
-    unusedTitle: '当前保管库中没有资产使用此标签（其他库可能仍在使用）',
+    unusedTitle: '当前资产库中没有资产使用此标签（其他库可能仍在使用）',
     hint: {
       drag: '拖到左侧标签组即可归类',
       rename: '双击重命名，右键可删除',
@@ -6756,7 +7016,7 @@ export default {
       ungrouped: '未分组',
       favorite: '常用',
       unused: '本库未使用',
-      unusedTip: '当前保管库中没有资产使用这些标签。标签在各库间共享，其他库可能仍在使用。'
+      unusedTip: '当前资产库中没有资产使用这些标签。标签在各库间共享，其他库可能仍在使用。'
     },
     groupsTitle: '标签组',
     menu: {
@@ -6836,18 +7096,15 @@ export default {
   },
   screenRecorderExportPanel: {
     title: '录制导出',
-    subtitleFallback: '剪辑与导出设置',
     resetButton: '重置',
     exportButton: '导出',
     previewSectionTitle: '预览',
     noFileTitle: '未选择录制文件',
-    noFileDesc: '请先完成录制或传入视频地址',
     trimRangeTitle: '剪辑区间',
     startLabel: '起点',
     endLabel: '终点',
     trimDurationLabel: '剪辑时长',
     exportFormatTitle: '导出格式',
-    gifDesc: 'GIF 体积更小但不包含音频',
     qualityLabel: '质量',
     qualityOptions: {
       high: '高',
@@ -6862,9 +7119,7 @@ export default {
     bitrateLabel: '码率',
     advancedSettingsTitle: '高级设置',
     includeAudioTitle: '包含音频',
-    includeAudioDesc: '仅 MP4 可用',
     highQualityScaleTitle: '高质量缩放',
-    highQualityScaleDesc: '保持清晰度与细节',
     summaryTitle: '导出摘要',
     summaryFormat: '格式',
     summaryDuration: '时长',
@@ -6908,13 +7163,23 @@ export default {
       title: '删除确认',
       okText: '删除',
       cancelText: '取消',
-      content: '将删除 {filesCount} 个文件和 {foldersCount} 个文件夹',
+      content: {
+        named: '将删除「{name}」。',
+        files: '将删除 {count} 个文件。',
+        folders: '将删除 {count} 个文件夹。',
+        mixed: '将删除 {filesCount} 个文件和 {foldersCount} 个文件夹。'
+      },
       recoverable: '将移至「最近删除」，之后可恢复。',
       dontAskAgain: '不再提示',
       network: {
         title: '删除共享库中的内容？',
-        content:
-          '将删除 {filesCount} 个文件和 {foldersCount} 个文件夹，同时删除共享盘上对应的目录。',
+        content: {
+          named: '将删除「{name}」，同时删除共享盘上对应的目录。',
+          files: '将删除 {count} 个文件，同时删除共享盘上对应的目录。',
+          folders: '将删除 {count} 个文件夹，同时删除共享盘上对应的目录。',
+          mixed:
+            '将删除 {filesCount} 个文件和 {foldersCount} 个文件夹，同时删除共享盘上对应的目录。'
+        },
         irreversible: '团队所有成员都将失去这些内容。共享库没有「最近删除」，删除后无法恢复。'
       }
     },
@@ -6936,7 +7201,7 @@ export default {
       permanentConfirm: {
         title: '永久删除 {count} 项？',
         content:
-          '这 {count} 项将从「最近删除」中彻底移除，保管库中的备份副本和缩略图也将一并删除。',
+          '这 {count} 项将从「最近删除」中彻底移除，资产库中的备份副本和缩略图也将一并删除。',
         foldersIncluded: '其中的文件夹及其子文件夹和资产将一并删除。',
         irreversible: '删除后将无法以任何方式恢复。',
         okText: '永久删除'
@@ -7116,6 +7381,7 @@ export default {
   // 对一条本地/网络路径能做什么：对话正文右键、以及「本轮改动」里的「打开 ▾」共用
   filePathMenu: {
     open: '打开',
+    openInBrowser: '在内置浏览器中打开',
     reveal: '资源管理器',
     copyPath: '复制绝对路径',
     copyName: '复制文件名'
@@ -7157,6 +7423,7 @@ export default {
     editorPlaceholder: '开始编写 Markdown 笔记...'
   },
   materialEditor: {
+    localDraft: '本地草稿',
     copiedLibraryPath: '已复制库路径',
     copiedTexturePath: '已复制贴图路径',
     sections: {
@@ -7348,7 +7615,7 @@ export default {
   snippetCapture: {
     title: '从引擎保存片段',
     prompt:
-      '将当前 UE 工程中的一段蓝图逻辑保存到蓝图库。' +
+      '将当前 UE 项目中的一段蓝图逻辑保存到蓝图库。' +
       '先用 blueprint_get_graph 读取我指定的图表并列出节点，' +
       '待我确认要保存的节点和名称后，再用 blueprint_library_save 保存。' +
       '如无法保存，请完整列出受阻的节点及原因，不要只报告失败。',
@@ -7357,7 +7624,7 @@ export default {
   snippetDetail: {
     back: '返回',
     formBadge: '片段',
-    applyToProject: '应用到当前工程',
+    applyToProject: '应用到当前项目',
     nodes: '节点',
     connections: '连线',
     openPorts: '悬空端口',
@@ -7365,14 +7632,14 @@ export default {
     source: '来自',
     openPortsTitle: '存在悬空端口',
     openPortsHint:
-      '这些引脚原本连接到选区外部，在片段中处于断开状态。应用到工程后，需在 UE 中手动连接。',
+      '这些引脚原本连接到选区外部，在片段中处于断开状态。应用到项目后，需在 UE 中手动连接。',
     noCanvasTitle: '为何不显示节点图',
     noCanvasHint:
       '片段保存的是 UE 导出文本，库中的渲染器可以读取，但该渲染器是编辑器，拖动节点即会修改内容，而片段无处保存这些修改，看似可编辑，修改实际会全部丢失。需先为其增加真正的只读模式才能接入。如需了解该片段的内容，可询问右侧助手，助手已获取该片段的全部内容。',
     applyPrompt:
-      '将蓝图库中的片段「{name}」（entry_id: {id}）应用到当前工程。' +
+      '将蓝图库中的片段「{name}」（entry_id: {id}）应用到当前项目。' +
       '先用 library_search 确认该条目，再询问我要写入哪个蓝图的哪张空图，然后用 blueprint_library_apply 写入。',
-    applyFailed: '应用到工程失败：{reason}'
+    applyFailed: '应用到项目失败：{reason}'
   },
   blueprintEditor: {
     topbar: {
@@ -7700,13 +7967,13 @@ export default {
         writing: '写入本地数据库',
         uploading: '上传中',
         detecting: '检测文件类型',
-        scanProject: '扫描工程目录',
+        scanProject: '扫描项目目录',
         packUpload: '打包上传（MB）',
         downloadArchive: '下载整包（MB）',
         extractArchive: '解压'
       },
-      selectProjectArchiveTitle: '选择要整包上传的工程目录',
-      selectPullDestTitle: '选择工程存放目录',
+      selectProjectArchiveTitle: '选择要整包上传的项目目录',
+      selectPullDestTitle: '选择项目存放目录',
       projectArchivePulling: '正在取回整包',
       projectArchivePulled: '{name} 已取回并解压到 {path}（{files} 个文件，下载 {rate} MB/s）',
       projectArchiveDownloadedOnly: '{name} 已下载到 {path}，请使用解压软件解压',
@@ -7729,7 +7996,7 @@ export default {
     importFolder: '导入文件夹',
     importFile: '导入文件',
     importProjectArchive:
-      '工程整包上传（打包为一个 zip 上传到服务器，数千个文件的工程可在几分钟内完成）',
+      '项目整包上传（打包为一个 zip 上传到服务器，数千个文件的项目可在几分钟内完成）',
     upgrade: {
       checking: '正在检查网络库升级条件…',
       checkingStatus: '检查中…',
@@ -7766,7 +8033,11 @@ export default {
       }
     },
     scan: {
-      done: '扫描完成'
+      done: '扫描完成',
+      partial: '扫描完成，{count} 个目录无法读取'
+    },
+    aiNaming: {
+      noVisionModel: '没有能看图的模型，请在 设置 → 模型 中为「图片理解」绑定一个模型'
     },
     folder: {
       unknownFolder: '未知文件夹',
@@ -7789,7 +8060,7 @@ export default {
       untitledAudio: '未命名音频'
     },
     vault: {
-      devFeature: '保管库管理功能开发中',
+      devFeature: '资产库管理功能开发中',
       switchedByAgent: '已切换到「{name}」'
     },
     refresh: {
@@ -7803,7 +8074,7 @@ export default {
       clearNotSupported: '网络回收站暂不支持清空',
       clearTitle: '清空最近删除',
       clearContent:
-        '确定要永久清空「最近删除」中的全部内容吗？已删除的文件夹及其中的资产、保管库中的备份副本和缩略图将一并清除，此操作不可撤销。',
+        '确定要永久清空「最近删除」中的全部内容吗？已删除的文件夹及其中的资产、资产库中的备份副本和缩略图将一并清除，此操作不可撤销。',
       okText: '清空',
       cancelText: '取消',
       cleared: '已清空最近删除',
@@ -7918,7 +8189,7 @@ export default {
     desc: '浏览百度网盘文件，支持下载到资产库和上传本地文件'
   },
   deleteVaultModal: {
-    systemNotDeletable: '系统内置保管库不可删除'
+    systemNotDeletable: '系统内置资产库不可删除'
   },
   assetManagementFileList: {
     importTaskFallbackName: '导入任务'
@@ -7940,23 +8211,23 @@ export default {
   importResultModal: {
     title: '导入到「{name}」不完整',
     headlinePlanErrors: '{count} 个资产未能开始导入',
-    headlineOrphans: '{count} 个依赖文件未能写入工程',
+    headlineOrphans: '{count} 个依赖文件未能写入项目',
     headlineUnattributed: '{count} 个缺失依赖无法确定引用方',
     noDetail: '本次导入不完整，但没有更多详细信息。',
     separator: '，',
     listSeparator: '、',
     sectionPlanErrors: '未能开始导入的资产',
     headlineMissing: '缺失 {count} 个依赖',
-    headlineFiles: '{count} 个文件未写入工程',
+    headlineFiles: '{count} 个文件未写入项目',
     headlineUnconfirmed: '{count} 个资产无法确认是否完整导入',
     headlineConflicts: '{count} 处目标路径冲突',
     sectionMissing: '缺失的依赖',
-    sectionFiles: '未能写入工程的文件',
+    sectionFiles: '未能写入项目的文件',
     sectionUnconfirmed: '无法确认是否完整导入',
     sectionConflicts: '目标路径冲突',
     unconfirmedNote: '这些资产的依赖过多，未能全部检查；且本批次中确实存在问题，因此不能视为正常。',
     state: {
-      'not-in-vault': '保管库中不存在',
+      'not-in-vault': '资产库中不存在',
       'source-missing': '库中有记录，但源文件缺失',
       unresolved: '库中有记录且源文件存在，但无法定位'
     },
@@ -7971,7 +8242,7 @@ export default {
     retry: '重试导入',
     retrySucceeded: '已全部导入',
     retrying: '正在重试导入…',
-    retryPartial: '.uasset 部分已全部导入；外部文件（FBX/贴图等）需在工程打开时才能重试',
+    retryPartial: '.uasset 部分已全部导入；外部文件（FBX/贴图等）需在项目打开时才能重试',
     retryStillFailing: '仍未全部导入，详情已更新',
     close: '关闭'
   },
@@ -8000,9 +8271,9 @@ export default {
           prompt: '检查{subject}是否存在性能或健壮性问题：每帧开销、空引用、可简化之处。'
         },
         apply: {
-          title: '应用到当前工程',
+          title: '应用到当前项目',
           desc: '写入空图，编译并保存',
-          prompt: '将{subject}应用到当前工程。先说明要写入哪个蓝图的哪张图，经我确认后再执行。'
+          prompt: '将{subject}应用到当前项目。先说明要写入哪个蓝图的哪张图，经我确认后再执行。'
         }
       },
       material: {
@@ -8113,7 +8384,7 @@ export default {
     modals: {
       editBrowsePathModal: {
         title: '编辑共享浏览路径',
-        pathPlaceholder: '例如：\\\\192.168.1.100\\Assets，仅用于跳转到服务器目录',
+        pathPlaceholder: '例如：{example}，仅用于跳转到服务器目录',
         tip: '仅用于“打开本地路径/定位文件”。资产服务器模式建议填写可访问的 SMB 共享路径。'
       },
       editServerAddressModal: {
@@ -8132,7 +8403,7 @@ export default {
       cancel: '取消'
     },
     labels: {
-      vault: '保管库',
+      vault: '资产库',
       networkAddress: '网络地址',
       browsePath: '共享浏览路径',
       currentAddress: '当前地址',
@@ -8175,10 +8446,10 @@ export default {
     systemBadge: {
       aigc: '存放 AI 生成资产的系统库',
       default: '存放本机资产的默认库',
-      system: '系统保管库'
+      system: '系统资产库'
     },
     messages: {
-      switchFailed: '切换保管库失败',
+      switchFailed: '切换资产库失败',
       browsePathUpdated: '共享浏览路径已更新',
       updateBrowsePathFailed: '更新共享浏览路径失败',
       adminKeySaveFailed: '管理员密钥保存失败',
@@ -8188,8 +8459,8 @@ export default {
       serverAddressUpdated: '服务器地址已更新',
       reconnectFailed: '服务器地址已更新，但重新连接失败：{error}',
       updateServerAddressFailed: '更新服务器地址失败',
-      systemVaultNotDeletable: '系统保管库无法删除',
-      saveOrderFailed: '保存保管库排序失败'
+      systemVaultNotDeletable: '系统资产库无法删除',
+      saveOrderFailed: '保存资产库排序失败'
     },
     browsePathError: {
       uncOrAbsolute: '共享浏览路径需为 UNC 或绝对路径'
@@ -8278,25 +8549,11 @@ export default {
     defaultGraph: {
       name: '新事件图表',
       description: '默认事件图表'
-    },
-    /*
-     * 空库时塞进去的四条示例蓝图。
-     *
-     * 英文用户第一次打开蓝图库，看到的四条示例全是中文描述。
-     * （「要不要有示例数据」是另一个问题，见评审 4.6；这里只负责别让它只有中文。）
-     */
-    samples: {
-      damageSystem: '通用伤害计算系统，支持物理和魔法伤害',
-      calculateDamage: '计算最终伤害值',
-      damageMultiplier: '伤害倍率',
-      isActive: '是否激活',
-      characterController: '角色移动控制蓝图，包含跳跃、冲刺、攀爬',
-      mainMenu: '主菜单 UI 蓝图',
-      networkManager: '网络同步管理器'
     }
   },
   miniChatWindow: {
     sendButton: '发送',
+    stopButton: '停止',
     /**
      * 「侧边问一句」承接主对话上下文时的横幅。
      *
@@ -8396,7 +8653,7 @@ export default {
     folderRequired: '未选择目标文件夹'
   },
   changeIconModal: {
-    title: '更换保管库图标',
+    title: '更换资产库图标',
     uploadText: '上传图标',
     hint: '建议上传 1:1 比例的图片，支持 JPG/PNG 格式',
     uploadImageFirst: '请先上传图片',
@@ -8421,7 +8678,7 @@ export default {
       repairDone: '修复完成：成功 {success} 个，失败 {failed} 个',
       repairFailedWithError: '修复失败：{error}',
       repairFailed: '修复失败：{error}',
-      backupVaultRequired: '请先切换到备份保管库',
+      backupVaultRequired: '请先切换到备份资产库',
       dragParseFailed: '解析拖拽数据失败',
       baiduyunNotAuthorized: '未连接百度网盘，请先登录授权',
       noVaultSelected: '未获取到当前资产库路径',
@@ -8471,7 +8728,7 @@ export default {
     inviteCopied: '已复制邀请链接',
     remove: {
       title: '从列表移除 {name}？',
-      body: '只从盒子的列表里移除。你电脑上的工程和签出不受影响。',
+      body: '只从盒子的列表里移除。你电脑上的项目和签出不受影响。',
       action: '移除'
     },
     cancel: '取消',
@@ -8481,7 +8738,7 @@ export default {
     pathsMore: '{name} 等 {n} 个',
     join: {
       cardTitle: '加入团队',
-      cardDesc: '用公司账号登录，打开团队的工程和资产库',
+      cardDesc: '用公司账号登录，打开团队的项目和资产库',
       title: '加入团队',
       link: '邀请链接',
       linkPlaceholder: '粘贴管理员发给你的链接',
@@ -8495,7 +8752,7 @@ export default {
         disabled: '你的账号已停用，找 IT',
         badLink: '这个链接打不开，找管理员要个新的'
       },
-      noProjects: '你还没被加进任何工程',
+      noProjects: '你还没被加进任何项目',
       sendAccount: '把账号发给 IT：{account}',
       copyAccount: '复制账号',
       accountCopied: '已复制账号'
@@ -8508,7 +8765,7 @@ export default {
       frozen: '冻结中：{note} · 提交要等管理员通过',
       waiting: ' · 在等 {n} 个',
       unfreeze: '解冻',
-      notLocal: '这个工程还不在你电脑上。',
+      notLocal: '这个项目还不在你电脑上。',
       syncToLocal: '同步到本机',
       ready: '好了。',
       openInUe: '在 UE 里打开'
@@ -8523,16 +8780,16 @@ export default {
       sizeHere: '约 {size} · 还剩 {free}',
       freeHere: '还剩 {free}',
       notEnoughHere: '空间不够，还差 {need}。',
-      haveIt: '电脑上已经有这个工程？',
+      haveIt: '电脑上已经有这个项目？',
       pickIt: '选它',
       existing: '只下载不一样的文件。和团队不一样的换成团队的，你的先留一份。',
       start: '开始',
       done: '好了。'
     },
     putIn: {
-      empty: '工程还是空的。',
-      emptyWait: '工程还是空的，等管理员放进来。',
-      action: '放入电脑上的工程',
+      empty: '项目还是空的。',
+      emptyWait: '项目还是空的，等管理员放进来。',
+      action: '放入电脑上的项目',
       title: '放入 {name}',
       from: '从',
       pick: '选择 .uproject 所在的文件夹',
@@ -8588,8 +8845,8 @@ export default {
       pending: '这个文件夹里有 {n} 个改动还没提交，先在 UE 里提交。'
     },
     reasons: {
-      cloudDrives: '网盘是本地库的导入来源。团队工程的文件在 UE 里提交。',
-      import: '往工程里加文件：放进你电脑上的工程，在 UE 里提交',
+      cloudDrives: '网盘是本地库的导入来源。团队项目的文件在 UE 里提交。',
+      import: '往项目里加文件：放进你电脑上的项目，在 UE 里提交',
       offline: '连不上团队'
     },
     grid: {
@@ -8893,5 +9150,69 @@ export default {
       approve: '通过 交付 {name}',
       reference: '发给 {name}'
     }
+  },
+  skillNames: {
+    'agent-complaint': '问题反馈',
+    'ai-3d-asset-production': 'AI 制作 3D 资产',
+    'asset-library': '资产库整理',
+    'blender-ue-pipeline': 'Blender 互通',
+    'deep-research': '深度调研',
+    'game-jam': 'Game Jam',
+    'image-generation': '图片生成',
+    'knowledge-base-and-projects': '知识库与项目库',
+    'local-files': '本机文件',
+    'uebox-hooks': 'Hook',
+    'sound-effects': '音效生成',
+    'task-to-video': '任务做成视频',
+    'ue-actor-placement': 'Actor 摆放',
+    'ue-ai-render-from-blockout': '白模出效果图',
+    'ue-animation-retargeting': '动画重定向',
+    'ue-blueprint-graph-editing': '蓝图编辑',
+    'ue-content-import-organize': '资产导入与整理',
+    'ue-cpp-workflow': 'C++ 开发',
+    'ue-editor-inspection': '编辑器查看与配置',
+    'ue-geometry-editing': '几何编辑',
+    'ue-landscape': '地形',
+    'ue-level-organize': '关卡大纲整理',
+    'ue-material-authoring': '材质编辑',
+    'ue-material-substrate': 'Substrate 材质',
+    'ue-pcg-scattering': 'PCG 散布',
+    'ue-project-audit': '项目审计',
+    'ue-sequencer': 'Sequencer 镜头',
+    'ue-skill-creator': '创建技能',
+    'ue-system-diagnostics': '系统诊断',
+    'ue-widget-umg-layout': 'UMG 界面'
+  },
+  skillDescriptions: {
+    'agent-complaint': '把刚结束任务里遇到的阻碍整理成开发者可处理的缺陷报告',
+    'ai-3d-asset-production': '用 AI 生图、DCC 与引擎能力制作新的 3D 资产',
+    'asset-library': '搜索和整理虚幻盒子资产库中的资产、备注与标签',
+    'blender-ue-pipeline': '连接 Blender，精修 UE 静态网格体或建筑模型后导回引擎',
+    'deep-research': '检索公开网页与知识库，撰写带引用的调研报告',
+    'game-jam': '陪同完成限时 Game Jam，从立项到提交作品',
+    'image-generation': '按要求生成或修改图片',
+    'knowledge-base-and-projects': '管理知识库来源、项目库与模板项目，向项目导入资产',
+    'local-files': '读写本机文件、搜索内容、运行程序',
+    'uebox-hooks': '编写在工具调用前后自动运行的 hook',
+    'sound-effects': '生成可直接导入 UE 的 WAV 游戏音效',
+    'task-to-video': '把当前任务与结果做成可编辑的教程或宣传视频',
+    'ue-actor-placement': '在当前关卡中放置、查询、移动、修改和删除 Actor',
+    'ue-ai-render-from-blockout': '从白模截取视口，生成 AI 概念效果图',
+    'ue-animation-retargeting': '在骨架之间重定向动画并预览结果',
+    'ue-blueprint-graph-editing': '编写和修改蓝图图表中的节点、连线与默认值',
+    'ue-content-import-organize': '导入外部文件，查找、重命名、移动资产并追踪引用',
+    'ue-cpp-workflow': '编写、编译 C++ 代码并热重载到编辑器',
+    'ue-editor-inspection': '查看视口、项目设置、关卡构成并修改引擎配置',
+    'ue-geometry-editing': '用 Geometry Script 编辑网格体几何',
+    'ue-landscape': '创建地形并配置运行时虚拟纹理',
+    'ue-level-organize': '把关卡中的 Actor 归入大纲视图文件夹',
+    'ue-material-authoring': '创建和修改材质图表、材质实例，并排查材质问题',
+    'ue-material-substrate': '编写 Substrate 材质（UE 5.4+）',
+    'ue-pcg-scattering': '搭建和调试 PCG 图表，在地形上散布网格体',
+    'ue-project-audit': '审计项目体积、性能与资产问题，输出整改报告',
+    'ue-sequencer': '在关卡序列中编写镜头运动关键帧',
+    'ue-skill-creator': '把验证过的做法沉淀为技能，或修正有误的技能',
+    'ue-system-diagnostics': '运行控制台命令与 Python，查看性能数据和崩溃报告，管理插件',
+    'ue-widget-umg-layout': '创建和编辑 UMG 控件蓝图'
   }
 }

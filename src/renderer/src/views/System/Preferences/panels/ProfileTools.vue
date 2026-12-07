@@ -37,6 +37,7 @@
  * ## 不可撤销的那批列出来，但关不掉
  *
  * 全量模式下它们的开关是灰的、锁在打开位置，理由见 `lockedOn()`。
+ * 基本功工具（读写文件、查找、命令行）两种模式都锁在打开位置。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -129,9 +130,19 @@ const groups = computed(() => groupToolsByCategory(visibleTools.value))
  *
  * 工具搜索模式下不锁：那边关掉不等于不可用，只是改成按需加载，
  * 没有「把能力拿走」这回事，也就没什么要拦的。
+ *
+ * 基本功工具（`alwaysOn`：读写文件、查找、命令行）两种模式都锁：关成按需加载后
+ * 模型不会为了跑条命令先去搜一次，表现就是「助手说没有这个工具」。
  */
 function lockedOn(tool: AgentV3ToolSummary): boolean {
-  return !toolSearchEnabled.value && tool.risk === 'destructive'
+  return tool.alwaysOn || (!toolSearchEnabled.value && tool.risk === 'destructive')
+}
+
+function toggleLabel(tool: AgentV3ToolSummary): string {
+  if (tool.alwaysOn) return t('profile.tools.alwaysOnToggleLabel', { name: tool.name })
+  return lockedOn(tool)
+    ? t('profile.tools.lockedToggleLabel', { name: tool.name })
+    : t('profile.tools.toggleLabel', { name: tool.name })
 }
 
 /** 整组都关不掉时，大类那个开关也跟着锁住 —— 否则点了没反应 */
@@ -173,6 +184,14 @@ function categoryLabel(id: string): string {
 const enabledCost = computed(() => {
   const on = tools.value.filter(isOn)
   return { count: on.length, tokens: on.reduce((sum, tool) => sum + tool.tokens, 0) }
+})
+
+/** 一个 token 都不增加时不写「约增加 0 token」 */
+const listNoteKey = computed(() => {
+  const base = toolSearchEnabled.value
+    ? 'profile.tools.listNoteSearch'
+    : 'profile.tools.listNoteFull'
+  return enabledCost.value.tokens > 0 ? base : `${base}NoCost`
 })
 
 /** 1200 → 1.2k。四位数的精确值在这儿没有意义，还更难一眼读出量级 */
@@ -319,7 +338,7 @@ onMounted(refresh)
            带上数字：关掉东西换来了多少，不给数就只能凭感觉 -->
       <p v-if="!loading && !loadError" class="section-note">
         {{
-          $t(toolSearchEnabled ? 'profile.tools.listNoteSearch' : 'profile.tools.listNoteFull', {
+          $t(listNoteKey, {
             on: enabledCost.count,
             total: tools.length,
             tokens: formatTokens(enabledCost.tokens)
@@ -400,11 +419,8 @@ onMounted(refresh)
                 :class="{ locked: lockedOn(tool) }"
                 :checked="isOn(tool)"
                 :disabled="!prefsLoaded || !!savingKey || lockedOn(tool)"
-                :aria-label="
-                  lockedOn(tool)
-                    ? $t('profile.tools.lockedToggleLabel', { name: tool.name })
-                    : $t('profile.tools.toggleLabel', { name: tool.name })
-                "
+                :aria-label="toggleLabel(tool)"
+                :title="tool.alwaysOn ? $t('profile.tools.alwaysOnHint') : undefined"
                 @update:checked="(value: boolean) => toggleTool(tool, value)"
               />
             </li>

@@ -15,6 +15,12 @@
  *    弹窗，关掉里面那个时不能把锁一起解了。所以用模块级计数，不是布尔。
  * 4. **Esc 关闭**：可以用 `:keyboard="false"` 关掉（比如正在上传，中途退出会留下半个文件）。
  *
+ * ## 所在页面被 keep-alive 停用时
+ *
+ * 弹窗 Teleport 到了 body，keep-alive 只把页面本身收进缓存容器，弹窗会留在 body 上、
+ * 盖住切过去的那一页。停用期间只藏起来、交还滚动锁，不发 `update:open`：
+ * 用户切回来时弹窗和里面填到一半的内容都还在。
+ *
  * ## 长相照搬现状
  *
  * 底色 `--color-bg-raised`、标题 `--color-text-primary`、头尾分隔线 `--color-border`
@@ -23,7 +29,9 @@
 import {
   computed,
   nextTick,
+  onActivated,
   onBeforeUnmount,
+  onDeactivated,
   ref,
   useId,
   useSlots,
@@ -33,6 +41,7 @@ import {
 import { useI18n } from 'vue-i18n'
 
 import AppButton from './AppButton.vue'
+import { nextModalId, openModalStack as openStack } from './modalStack'
 
 // Teleport 无法自动继承属性，统一交给实际的弹窗面板。
 defineOptions({ inheritAttrs: false })
@@ -106,6 +115,9 @@ const panelRef = ref<HTMLElement | null>(null)
 const titleId = `app-modal-title-${useId()}`
 /** destroyOnClose 时用它决定内容还挂不挂在 DOM 上 */
 const mounted = ref(props.open)
+/** 所在页面被 keep-alive 停用，弹窗暂时藏起来 */
+const deactivated = ref(false)
+const visible = computed(() => props.open && !deactivated.value)
 
 const panelWidth = computed(() =>
   typeof props.width === 'number' ? `${props.width}px` : props.width
@@ -119,8 +131,12 @@ const panelWidth = computed(() =>
  */
 let openCount = 0
 let savedOverflow = ''
+/** 这个实例当前占着一份锁。停用、关闭、卸载可能先后发生，只能还一次 */
+let holdsLock = false
 
 function lockScroll(): void {
+  if (holdsLock) return
+  holdsLock = true
   if (openCount === 0) {
     savedOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -129,12 +145,21 @@ function lockScroll(): void {
 }
 
 function unlockScroll(): void {
+  if (!holdsLock) return
+  holdsLock = false
   openCount = Math.max(0, openCount - 1)
   if (openCount === 0) document.body.style.overflow = savedOverflow
 }
 
 /** 关掉之后焦点要还回去 */
 let previouslyFocused: HTMLElement | null = null
+const stackId = nextModalId()
+
+function leaveStack(): void {
+  const index = openStack.indexOf(stackId)
+  if (index !== -1) openStack.splice(index, 1)
+  document.removeEventListener('keydown', onDocumentKeydown)
+}
 
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
@@ -158,6 +183,23 @@ function onOk(): void {
 
 function onMaskClick(): void {
   if (props.maskClosable) close()
+}
+
+/**
+ * 焦点丢到 body 上时（弹窗里的按钮切步骤被卸载、叠在上面的确认框关掉后没还焦点），
+ * 面板自己的 keydown 收不到键盘事件：Esc 关不掉、Tab 跑到弹窗外。只有最上面那个
+ * 弹窗在 document 上接住这两种情况，焦点在任何元素上时都不插手，免得和别的浮层抢。
+ */
+function onDocumentKeydown(event: KeyboardEvent): void {
+  if (openStack[openStack.length - 1] !== stackId || deactivated.value) return
+  const target = event.target
+  if (target !== document.body && target !== document.documentElement) return
+  if (event.key === 'Escape' && props.keyboard) {
+    close()
+  } else if (event.key === 'Tab') {
+    event.preventDefault()
+    panelRef.value?.focus()
+  }
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -194,8 +236,10 @@ watch(
 
     if (isOpen) {
       previouslyFocused = document.activeElement as HTMLElement | null
+      openStack.push(stackId)
+      document.addEventListener('keydown', onDocumentKeydown)
       mounted.value = true
-      lockScroll()
+      if (!deactivated.value) lockScroll()
       await nextTick()
       // 先聚到面板本身而不是第一个按钮：聚到按钮上读屏软件只会念那个按钮，
       // 用户不知道弹出来的是什么
@@ -203,6 +247,7 @@ watch(
       return
     }
 
+    leaveStack()
     unlockScroll()
     if (props.destroyOnClose) mounted.value = false
     previouslyFocused?.focus?.()
@@ -211,9 +256,20 @@ watch(
   { immediate: true }
 )
 
+onDeactivated(() => {
+  deactivated.value = true
+  unlockScroll()
+})
+
+onActivated(() => {
+  deactivated.value = false
+  if (props.open) lockScroll()
+})
+
 // 弹窗开着的时候组件被卸载（路由跳走等），锁不解就整个应用滚不动了
 onBeforeUnmount(() => {
-  if (props.open) unlockScroll()
+  leaveStack()
+  unlockScroll()
 })
 </script>
 
@@ -221,7 +277,7 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div
       v-if="mounted"
-      v-show="open"
+      v-show="visible"
       class="app-modal-root"
       :style="{ zIndex }"
       @keydown="onKeydown"
@@ -307,6 +363,8 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   overflow: auto;
+  /* 两侧都预留滚动条位置：内容变高、滚动条出现时弹窗不左右跳 */
+  scrollbar-gutter: stable both-edges;
   display: flex;
   justify-content: center;
   padding: 100px var(--space-4) var(--space-6);

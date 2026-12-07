@@ -4,6 +4,7 @@ import {
   PhArrowSquareOut,
   PhBooks,
   PhChatCircle,
+  PhCubeFocus,
   PhCubeTransparent,
   PhGear,
   PhCube,
@@ -22,9 +23,11 @@ import {
 import type { Component } from 'vue'
 import { computed, watch, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { generateChatSessionId, chatSidOfTab } from '@renderer/common/chatRoute'
+import { chatSidOfTab, newChatRoute } from '@renderer/common/chatRoute'
+import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
+import { useChatMessagesStore } from '@renderer/store/modules/chatMessages'
 import { chatWindowAPI } from '@renderer/api/chatWindow'
-import { useTabsStore, DEFAULT_TAB_KEY } from '@renderer/store/modules/tabs'
+import { useTabsStore, DEFAULT_TAB_KEY, isTabUserClosable } from '@renderer/store/modules/tabs'
 import { useI18n } from '@renderer/hooks/useI18n'
 import ContextMenu from '@renderer/components/ContextMenu/ContextMenu.vue'
 import type { MenuItem } from '@renderer/components/ContextMenu/types'
@@ -116,6 +119,10 @@ const getTabIcon = (path: string): Component => {
   // 材质库 (与 routeUtils.ts 保持一致)
   if (path.includes('material-library')) {
     return PhSphere
+  }
+  // 3D 查看器
+  if (path.includes('model-3d-viewer')) {
+    return PhCubeFocus
   }
   // 3D工作室
   if (path.includes('model-3d-studio')) {
@@ -219,7 +226,7 @@ const handleMiddleClick = (event: MouseEvent, tabKey: string) => {
 
   // 检查标签页是否可关闭
   const tab = tabsStore.historyTabs.find((t) => t.key === tabKey)
-  if (!tab || tab.isCanDelete === false || tab.fixed) return
+  if (!tab || !isTabUserClosable(tab)) return
 
   handleTabRemove(tabKey, event)
 }
@@ -443,7 +450,7 @@ const getContextMenuItems = (tabKey: string): MenuItem[] => {
       key: 'close',
       label: t('tabs.close'),
       icon: PhX,
-      disabled: !tab.isCanDelete || tab.fixed
+      disabled: !isTabUserClosable(tab)
     },
     {
       key: 'close-other',
@@ -620,8 +627,14 @@ const handleMenuClick = (key: string) => {
  * 创建新对话
  */
 const createNewChat = (): void => {
-  const sid = generateChatSessionId()
-  router.push({ name: 'AssistantWelcome', query: { sid } })
+  const sessions = useChatSessionsStore()
+  const chatMessages = useChatMessagesStore()
+  router.push(
+    newChatRoute(
+      tabsStore.historyTabs.map((tab) => tab.path),
+      (id) => !sessions.sessionById(id) && chatMessages.getMessages(id).length === 0
+    )
+  )
 }
 
 // 暴露方法给父组件
@@ -815,11 +828,24 @@ onBeforeUnmount(() => {
           >
             {{ t(tab.title) }}
           </span>
-          <PhX
-            v-if="tab.isCanDelete !== false"
-            class="tab-close"
-            @click="handleTabRemove(tab.key, $event)"
+          <PhPushPin
+            v-if="tab.fixed"
+            class="tab-pin"
+            weight="fill"
+            :aria-label="t('tabs.pinned')"
+            role="img"
           />
+          <button
+            v-else-if="isTabUserClosable(tab)"
+            type="button"
+            class="tab-close"
+            :aria-label="t('tabs.closeTab')"
+            :title="t('tabs.closeTab')"
+            draggable="false"
+            @click="handleTabRemove(tab.key, $event)"
+          >
+            <PhX />
+          </button>
         </div>
         <AppTooltip placement="bottom" :title="t('tabs.newChat')">
           <div class="add-tab-btn" @click="createNewChat">
@@ -831,12 +857,24 @@ onBeforeUnmount(() => {
     <!-- 可拖动空间（确保标签页很多时仍有拖动区域） -->
     <div class="header-spacer"></div>
     <div v-if="!isMac" class="window-controls">
-      <button class="window-button" @click="minimizeWindow">
+      <button
+        type="button"
+        class="window-button"
+        :aria-label="t('chatWindow.minimize')"
+        :title="t('chatWindow.minimize')"
+        @click="minimizeWindow"
+      >
         <svg width="12" height="12" viewBox="0 0 12 12">
           <rect x="2" y="5" width="8" height="2" fill="currentColor" />
         </svg>
       </button>
-      <button class="window-button" @click="maximizeWindow">
+      <button
+        type="button"
+        class="window-button"
+        :aria-label="t('chatWindow.maximize')"
+        :title="t('chatWindow.maximize')"
+        @click="maximizeWindow"
+      >
         <svg width="12" height="12" viewBox="0 0 12 12">
           <rect
             x="2"
@@ -849,7 +887,13 @@ onBeforeUnmount(() => {
           />
         </svg>
       </button>
-      <button class="window-button close" @click="closeWindow">
+      <button
+        type="button"
+        class="window-button close"
+        :aria-label="t('chatWindow.close')"
+        :title="t('chatWindow.close')"
+        @click="closeWindow"
+      >
         <svg width="12" height="12" viewBox="0 0 12 12">
           <path
             d="M2 2L10 10M10 2L2 10"
@@ -1093,20 +1137,31 @@ onBeforeUnmount(() => {
   align-items: center;
 }
 
+/* 点击区 24px，负边距把占位压回原来的 16px，标签宽度不变 */
 .tab-close {
   font-size: 11px;
   color: var(--color-text-primary);
   opacity: 0;
   transition: all 0.15s ease;
-  padding: 2px;
+  padding: 0;
+  margin: -4px;
+  border: none;
   border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   -webkit-app-region: no-drag;
+
+  &:focus-visible {
+    opacity: 1;
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: -2px;
+  }
 
   &:hover {
     opacity: 1;
@@ -1118,6 +1173,12 @@ onBeforeUnmount(() => {
 
 .tab-item:hover .tab-close {
   opacity: 1;
+}
+
+.tab-pin {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
 }
 
 /* 渐隐遮罩 */
@@ -1249,6 +1310,7 @@ onBeforeUnmount(() => {
       height: 14px;
       font-size: 12px;
       padding: 1px;
+      margin: 0;
     }
   }
   .tab-home-icon {

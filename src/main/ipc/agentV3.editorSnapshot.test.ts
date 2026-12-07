@@ -76,6 +76,7 @@ vi.mock('../agent-v3/core/openAsset', () => ({}))
 vi.mock('../agent-v3/core/reviewChanges', () => ({}))
 vi.mock('../agent-v3/capabilities/plugins/registry', () => ({}))
 vi.mock('../agent-v3/core/createAgent', () => ({
+  createSessionHooks: () => undefined,
   createUnrealAgent: mock.create,
   runSubAgent: vi.fn()
 }))
@@ -134,7 +135,7 @@ vi.mock('../services', () => ({
     })
   }
 }))
-vi.mock('../agent-v3/capabilities/skills', () => ({}))
+vi.mock('../agent-v3/capabilities/skills', () => ({ recordSkillMentions: vi.fn() }))
 
 import { __resetSessionBindingsForTest } from '../agent-v3/core/sessionBinding'
 import { registerAgentV3IPC } from './agentV3'

@@ -87,7 +87,7 @@ describe('useApprovalDisplay', () => {
     enqueue({ toolName: 'ue_spawn_actor', risk: 'mutating' })
     const current = display().current
 
-    expect(current.value?.typeLabel).toBe('会改动工程')
+    expect(current.value?.typeLabel).toBe('会改动项目')
     expect(current.value?.description).toContain('创建 Actor')
   })
 
@@ -145,5 +145,19 @@ describe('useApprovalDisplay', () => {
   it('参数原样带出去 —— 看不到参数就是在盲批', () => {
     enqueue({ args: { paths: ['/Game/Old'] } })
     expect(display().current.value?.details).toEqual({ paths: ['/Game/Old'] })
+  })
+
+  it('操作电脑按程序问，并写明截图发往哪个服务商', () => {
+    enqueue({
+      toolName: 'get_window_state',
+      namespace: 'computer',
+      risk: 'safe',
+      args: { pid: 1, window_id: 2 },
+      scope: { key: 'computer:mygame.exe', label: 'MyGame.exe', recipient: 'Box Plan' }
+    })
+    const current = display().current
+
+    expect(current.value?.description).toBe('允许操作「MyGame.exe」？')
+    expect(current.value?.details).toEqual({ sendTo: '控件文字和截图将发送至：Box Plan' })
   })
 })

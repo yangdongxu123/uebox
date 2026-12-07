@@ -1,5 +1,13 @@
 <template>
   <div class="asset-file-list">
+    <div v-if="selectedIds.length >= 2" class="selection-bar">
+      <span class="selection-count">
+        {{ t('libraryBrowser.selectedCount', { count: selectedIds.length }) }}
+      </span>
+      <AppButton size="small" @click="clearSelection()">
+        {{ t('libraryBrowser.clearSelection') }}
+      </AppButton>
+    </div>
     <div
       ref="containerRef"
       class="file-content"
@@ -24,12 +32,25 @@
             "
             class="empty-state"
           >
-            <div class="empty-icon">📄</div>
-            <div class="empty-text">{{ t('assetLib.fileList.empty') }}</div>
-            <div class="empty-desc">
-              <span v-if="!selectedFolderKey">{{ t('assetLib.fileList.selectFolder') }}</span>
-              <span v-else>{{ t('assetLib.fileList.addAsset') }}</span>
-            </div>
+            <AppEmpty :title="t(FILE_LIST_EMPTY_TITLE[emptyKind])">
+              <template #icon>
+                <PhTrash v-if="emptyKind === 'trash'" />
+                <PhStar v-else-if="emptyKind === 'favorites'" />
+                <PhMagnifyingGlass v-else-if="emptyKind === 'filtered'" />
+                <PhFolderOpen v-else />
+              </template>
+              <template v-if="emptyKind === 'filtered'" #action>
+                <AppButton @click="emit('clear-filters')">
+                  {{ t('assetLib.fileList.clearFilters') }}
+                </AppButton>
+              </template>
+              <template v-else-if="emptyKind === 'folder' && libraryCaps.canImport" #action>
+                <AppButton variant="primary" @click="emit('import-files')">
+                  <template #icon><PhFilePlus /></template>
+                  {{ t('assetManagement.importFile') }}
+                </AppButton>
+              </template>
+            </AppEmpty>
           </div>
           <div v-else class="file-content-wrapper">
             <!-- 文件夹区域 -->
@@ -574,6 +595,11 @@
     <TagSelectorModal
       v-model:open="tagSelectorVisible"
       :initial-selected-tag-ids="currentAssetTagIds"
+      :title="
+        tagSelectorAssetKeys.length > 1
+          ? t('assetLib.tagSelector.addToAssets', { count: tagSelectorAssetKeys.length })
+          : undefined
+      "
       @confirm="handleAddTagsConfirm"
     />
 
@@ -620,17 +646,7 @@
     >
       <div class="delete-confirm-content">
         <p>
-          {{
-            t(
-              isNetworkVaultDelete
-                ? 'assetFileList.deleteConfirm.network.content'
-                : 'assetFileList.deleteConfirm.content',
-              {
-                filesCount: deleteConfirmData.filesCount,
-                foldersCount: deleteConfirmData.foldersCount
-              }
-            )
-          }}
+          {{ deleteConfirmText }}
         </p>
         <!-- 共享库删掉就没了，本地库进「最近删除」还能恢复 —— 这两句不能说反 -->
         <p v-if="isNetworkVaultDelete" style="color: var(--color-danger-text)">
@@ -711,6 +727,9 @@
 
 <script setup lang="ts">
 import AppSpin from '@renderer/components/AppSpin.vue'
+import AppEmpty from '@renderer/components/AppEmpty.vue'
+import AppButton from '@renderer/components/AppButton.vue'
+import { fileListEmptyKind, FILE_LIST_EMPTY_TITLE } from '../utils/fileListEmptyState'
 import AssetLoadingContent from './AssetLoadingContent.vue'
 import { confirmDialog } from '@renderer/utils/dialog'
 import AppModal from '@renderer/components/AppModal.vue'
@@ -731,7 +750,9 @@ import {
   PhCloudArrowUp,
   PhDownloadSimple,
   PhFileZip,
+  PhFilePlus,
   PhFileText,
+  PhMagnifyingGlass,
   PhFolder,
   PhFolderOpen,
   PhFolderPlus,
@@ -762,6 +783,7 @@ import { getActiveLibrarySource } from '../data/activeLibrarySource'
 import type { LibraryFavoritesApi } from '../data/AssetLibrarySource'
 import { useFavoriteStore } from '@renderer/store/modules/favoriteStore'
 import TagSelectorModal from '@renderer/components/TagSelector/TagSelectorModal.vue'
+import { deleteConfirmMessage } from '../utils/deleteConfirmText'
 import { useVaultStore, VaultType } from '@renderer/store/modules/vaultStore'
 import {
   buildThumbnailUrl,
@@ -773,6 +795,8 @@ import { listThumbnailUrl } from '@renderer/utils/listThumbnail'
 import { resolveAssetUrl } from '@renderer/utils/assetAccess'
 import { getAssetTypeColor } from '@renderer/utils/tool'
 import assetDataAPI from '@renderer/api/assetData'
+import { dashScopeAPI } from '@renderer/api/dashScope'
+import { NO_VISION_MODEL_ERROR_KEY } from '@core/shared/aiNamingErrorKey'
 import { startNativeFileDrag } from '@renderer/api/nativeFileDrag'
 import { handleExternalAssetDrag } from '../utils/externalAssetDrag'
 import { useImportTasksStore } from '@renderer/store/modules/importTasks'
@@ -868,6 +892,8 @@ interface Props {
   listGeneration?: number
   ensureFilesLoaded?: (assetKey?: string) => Promise<boolean>
   selectionScope?: string
+  /** 有搜索关键字或任何筛选条件；列表为空时据此提示「清除筛选」 */
+  hasQuery?: boolean
 }
 
 interface Emits {
@@ -885,6 +911,12 @@ interface Emits {
    * 给了 assetKey 就会在跳过去之后把那个资产选中。
    */
   (e: 'locate-in-folder', folderKey?: string, assetKey?: string): void
+  /** 与右下角导入按钮同一套处理 */
+  (e: 'import-files'): void
+  (e: 'import-folder'): void
+  (e: 'clear-filters'): void
+  /** 这些资产 / 文件夹已从当前列表移除（删除、恢复、彻底删除成功） */
+  (e: 'items-removed', keys: string[]): void
 }
 const emit = defineEmits<Emits>()
 
@@ -1165,6 +1197,14 @@ const { t, locale } = useI18n()
 // ---- 当前数据源能做什么（服务器库时，本地库的改动类操作不出现）
 const libraryStore = useAssetLibraryStore()
 const libraryCaps = computed(() => libraryStore.capabilities)
+
+const emptyKind = computed(() =>
+  fileListEmptyKind({
+    shortcut: selectionStore.selectedShortcut,
+    hasQuery: props.hasQuery,
+    folderKey: props.selectedFolderKey
+  })
+)
 /** 设置里「显示资产版本」开关 */
 const showAssetVersion = useShowAssetVersion()
 // 团队工程的那几件事（签出角标、悬停两行、右键三项）都在 useTeamAsset 里
@@ -3043,6 +3083,7 @@ const {
   setFavoriteToggleCallback,
   setInlineRenameCallback,
   setLocateInFolderCallback,
+  setNewFolderCallback,
   pauseDragSelect,
   resumeDragSelect
 } = useFileSelection({
@@ -3273,6 +3314,17 @@ const handleItemClick = (file: AssetDataRow | FolderItem, event: MouseEvent): vo
   // 调用选择逻辑（处理多选等）
   handleSelectionClick(fileId, event)
 
+  // Ctrl+点击取消了这一项：详情面板改显示剩余选中里最后选的那一项，没有剩余就清空
+  if (!isSelected(fileId)) {
+    const remainingIds = getSelectedIds()
+    const lastId = remainingIds[remainingIds.length - 1]
+    const remaining = lastId ? props.files.find((item) => getItemId(item) === lastId) : undefined
+    if (!remaining) emit('empty-click')
+    else if (remaining.type === 'folder') emit('folder-select', remaining as FolderItem)
+    else emit('file-click', remaining as AssetDataRow)
+    return
+  }
+
   // 根据类型触发不同事件更新详情面板
   if ((file as FolderItem).type === 'folder') {
     // Some drag/selection flows swallow native dblclick on folder cards.
@@ -3291,8 +3343,30 @@ const handleItemClick = (file: AssetDataRow | FolderItem, event: MouseEvent): vo
 const contextMenuRef = ref()
 const currentRightClickAsset = ref<any | null>(null)
 
-// 资产相关菜单项
-const assetMenuItems = computed<MenuItem[]>(() => [
+/**
+ * 「上传到百度网盘 / WebDAV」：只在对应服务已授权时出现，后面带一条分隔线。
+ * 两个都没授权就整段不出现，不留一条孤零零的分隔线。
+ */
+const cloudUploadMenuItems = (dividerKey: string): MenuItem[] => {
+  const items: MenuItem[] = []
+  if (baiduyunStore.isAuthenticated)
+    items.push({
+      key: 'upload-baiduyun',
+      label: t('assetLib.contextMenu.uploadToBaiduyun'),
+      icon: PhCloudArrowUp
+    })
+  if (webdavStore.isConnected)
+    items.push({
+      key: 'upload-webdav',
+      label: t('assetLib.contextMenu.uploadToWebdav'),
+      icon: PhCloudArrowUp
+    })
+  if (items.length) items.push({ key: dividerKey, label: '', type: 'divider' })
+  return items
+}
+
+/** 资产菜单。收藏前后同一份顺序，只换收藏那一项的文字和 key */
+const buildAssetMenuItems = (isFavorite: boolean): MenuItem[] => [
   {
     key: 'import-to-project',
     label: t('assetLib.contextMenu.importToProject'),
@@ -3315,19 +3389,19 @@ const assetMenuItems = computed<MenuItem[]>(() => [
     icon: PhTag
   },
   {
-    key: 'favorite',
-    label: t('assetLib.contextMenu.addToFav'),
+    key: isFavorite ? 'unfavorite' : 'favorite',
+    label: t(isFavorite ? 'assetLib.contextMenu.removeFromFav' : 'assetLib.contextMenu.addToFav'),
     icon: PhStar,
     shortcut: 'CommandOrControl+D'
   },
   {
     key: 'reimport',
-    label: t('assetLib.contextMenu.reimport', '修复资产依赖'),
+    label: t('assetLib.contextMenu.reimport'),
     icon: PhArrowsClockwise
   },
   {
     key: 'locate-in-folder',
-    label: t('assetLib.contextMenu.locateInFolder', '跳转到所在目录'),
+    label: t('assetLib.contextMenu.locateInFolder'),
     icon: PhFolderOpen,
     shortcut: 'CommandOrControl+B'
   },
@@ -3341,22 +3415,7 @@ const assetMenuItems = computed<MenuItem[]>(() => [
     label: '',
     type: 'divider'
   },
-  {
-    key: 'upload-baiduyun',
-    label: t('assetLib.contextMenu.uploadToBaiduyun', '上传到百度网盘'),
-    icon: PhCloudArrowUp
-  },
-  {
-    key: 'upload-webdav',
-    label: t('assetLib.contextMenu.uploadToWebdav', '上传到 WebDAV'),
-    icon: PhCloudArrowUp
-  },
-
-  {
-    key: 'divider-asset-1',
-    label: '',
-    type: 'divider'
-  },
+  ...cloudUploadMenuItems('divider-asset-2'),
   {
     key: 'delete',
     label: t('assetLib.contextMenu.delete'),
@@ -3364,79 +3423,10 @@ const assetMenuItems = computed<MenuItem[]>(() => [
     danger: true,
     shortcut: 'Delete'
   }
-])
+]
 
-// 已收藏资产的菜单项
-const favoriteAssetMenuItems = computed<MenuItem[]>(() => [
-  {
-    key: 'import-to-project',
-    label: t('assetLib.contextMenu.importToProject'),
-    icon: PhDownloadSimple
-  },
-  {
-    key: 'divider-fav-0',
-    label: '',
-    type: 'divider'
-  },
-  {
-    key: 'rename',
-    label: t('assetLib.contextMenu.rename'),
-    icon: PhPencilSimple,
-    shortcut: 'F2'
-  },
-  {
-    key: 'add-tags',
-    label: t('assetLib.contextMenu.addTags'),
-    icon: PhTag
-  },
-  {
-    key: 'unfavorite',
-    label: t('assetLib.contextMenu.removeFromFav'),
-    icon: PhStar,
-    shortcut: 'CommandOrControl+D'
-  },
-  {
-    key: 'upload-baiduyun',
-    label: t('assetLib.contextMenu.uploadToBaiduyun', '上传到百度网盘'),
-    icon: PhCloudArrowUp
-  },
-  {
-    key: 'upload-webdav',
-    label: t('assetLib.contextMenu.uploadToWebdav', '上传到 WebDAV'),
-    icon: PhCloudArrowUp
-  },
-  {
-    key: 'reimport',
-    label: t('assetLib.contextMenu.reimport', '修复资产'),
-    icon: PhArrowsClockwise
-  },
-  {
-    key: 'locate-in-folder',
-    label: t('assetLib.contextMenu.locateInFolder', '在文件夹视图中显示'),
-    icon: PhFolderOpen,
-    shortcut: 'CommandOrControl+B'
-  },
-  {
-    key: 'recrop-thumbnail',
-    label: t('assetFileList.contextMenu.recropThumbnail'),
-    icon: PhImage
-  },
-  {
-    key: 'divider-asset-1',
-    label: '',
-    type: 'divider'
-  },
-  {
-    key: 'delete',
-    label: t('assetLib.contextMenu.delete'),
-    icon: PhTrash,
-    danger: true,
-    shortcut: 'Delete'
-  }
-])
-
-// 文件夹相关菜单项（未收藏）
-const folderMenuItems = computed<MenuItem[]>(() => [
+/** 文件夹菜单。收藏前后同一份顺序，只换收藏那一项的文字和 key */
+const buildFolderMenuItems = (isFavorite: boolean): MenuItem[] => [
   {
     key: 'import-to-project',
     label: t('assetLib.contextMenu.importToProject'),
@@ -3460,28 +3450,18 @@ const folderMenuItems = computed<MenuItem[]>(() => [
   },
   {
     key: 'set-color-folder',
-    label: t('assetLib.contextMenu.setColor', '修改颜色'),
+    label: t('assetLib.contextMenu.setColor'),
     icon: PhPalette
   },
   {
-    key: 'favorite-folder',
-    label: t('assetLib.contextMenu.addToFav'),
+    key: isFavorite ? 'unfavorite-folder' : 'favorite-folder',
+    label: t(isFavorite ? 'assetLib.contextMenu.removeFromFav' : 'assetLib.contextMenu.addToFav'),
     icon: PhStar,
     shortcut: 'CommandOrControl+D'
   },
   {
-    key: 'upload-baiduyun',
-    label: t('assetLib.contextMenu.uploadToBaiduyun', '上传到百度网盘'),
-    icon: PhCloudArrowUp
-  },
-  {
-    key: 'upload-webdav',
-    label: t('assetLib.contextMenu.uploadToWebdav', '上传到 WebDAV'),
-    icon: PhCloudArrowUp
-  },
-  {
     key: 'reimport-folder',
-    label: t('assetLib.contextMenu.reimport', '修复资产'),
+    label: t('assetLib.contextMenu.reimport'),
     icon: PhArrowsClockwise
   },
   {
@@ -3489,6 +3469,7 @@ const folderMenuItems = computed<MenuItem[]>(() => [
     label: '',
     type: 'divider'
   },
+  ...cloudUploadMenuItems('divider-folder-2'),
   {
     key: 'delete-folder',
     label: t('assetLib.contextMenu.delete'),
@@ -3496,68 +3477,27 @@ const folderMenuItems = computed<MenuItem[]>(() => [
     danger: true,
     shortcut: 'Delete'
   }
-])
-
-// 文件夹相关菜单项（已收藏）
-const favoriteFolderMenuItems = computed<MenuItem[]>(() => [
-  {
-    key: 'import-to-project',
-    label: t('assetLib.contextMenu.importToProject'),
-    icon: PhDownloadSimple
-  },
-  {
-    key: 'divider-folder-0',
-    label: '',
-    type: 'divider'
-  },
-  {
-    key: 'rename-folder',
-    label: t('assetLib.contextMenu.rename'),
-    icon: PhPencilSimple,
-    shortcut: 'F2'
-  },
-  {
-    key: 'add-tags-folder',
-    label: t('assetLib.contextMenu.addTags'),
-    icon: PhTag
-  },
-  {
-    key: 'unfavorite-folder',
-    label: t('assetLib.contextMenu.removeFromFav'),
-    icon: PhStar,
-    shortcut: 'CommandOrControl+D'
-  },
-  {
-    key: 'upload-baiduyun',
-    label: t('assetLib.contextMenu.uploadToBaiduyun', '上传到百度网盘'),
-    icon: PhCloudArrowUp
-  },
-  {
-    key: 'upload-webdav',
-    label: t('assetLib.contextMenu.uploadToWebdav', '上传到 WebDAV'),
-    icon: PhCloudArrowUp
-  },
-  {
-    key: 'reimport-folder',
-    label: t('assetLib.contextMenu.reimport', '修复资产'),
-    icon: PhArrowsClockwise
-  },
-  {
-    key: 'divider-folder-1',
-    label: '',
-    type: 'divider'
-  },
-  {
-    key: 'delete-folder',
-    label: t('assetLib.contextMenu.delete'),
-    icon: PhTrash,
-    danger: true,
-    shortcut: 'Delete'
-  }
-])
+]
 
 // 空白区域菜单项
 const emptyAreaMenuItems = computed<MenuItem[]>(() => [
+  {
+    key: 'import-files',
+    label: t('assetManagement.importFile'),
+    icon: PhFilePlus,
+    disabled: !libraryCaps.value.canImport
+  },
+  {
+    key: 'import-folder',
+    label: t('assetManagement.importFolder'),
+    icon: PhFolderPlus,
+    disabled: !libraryCaps.value.canImport
+  },
+  {
+    key: 'divider-empty-0',
+    label: '',
+    type: 'divider'
+  },
   {
     key: 'add-folder',
     label: t('assetLib.contextMenu.newFolder'),
@@ -3694,9 +3634,7 @@ const currentContextMenuItems = computed(() => {
       }
     }
 
-    const baseFolderMenu = isFolderFav
-      ? [...favoriteFolderMenuItems.value]
-      : [...folderMenuItems.value]
+    const baseFolderMenu = buildFolderMenuItems(isFolderFav)
 
     // 如果是插件文件夹，修改"导入项目"为"导入插件到项目"
     const folderType = (currentRightClickAsset.value as any).folderType
@@ -3734,7 +3672,7 @@ const currentContextMenuItems = computed(() => {
   }
 
   // 复制基础菜单
-  const menuItems = isFavorite ? [...favoriteAssetMenuItems.value] : [...assetMenuItems.value]
+  const menuItems = buildAssetMenuItems(isFavorite)
 
   menuItems.splice(1, 0, {
     key: 'open-local-path',
@@ -3746,7 +3684,7 @@ const currentContextMenuItems = computed(() => {
   if (isHttpServerVault.value && isArchiveAsset(currentRightClickAsset.value)) {
     menuItems.splice(1, 0, {
       key: 'pull-project-archive',
-      label: t('assetLib.contextMenu.pullProjectArchive', '取回工程整包…'),
+      label: t('assetLib.contextMenu.pullProjectArchive', '取回项目整包…'),
       icon: PhFileZip
     })
   }
@@ -4213,9 +4151,28 @@ const handleRightClick = (event: MouseEvent, file: any) => {
   event.stopPropagation()
 
   currentRightClickAsset.value = file
+  selectForContextMenu(file)
   // 服务器库在空白处 / 文件夹上没有可做的事：不弹一个空菜单
   if (currentContextMenuItems.value.length === 0) return
   contextMenuRef.value?.show(event.clientX, event.clientY)
+}
+
+/**
+ * 右键点在选中集合外：选中改为这一项，详情面板跟着换成它（和系统文件管理器一致）。
+ * 点在集合内则不动选中，菜单动作仍处理整个集合（见 menuActionSources）。
+ */
+const selectForContextMenu = (file: AssetDataRow | FolderItem): void => {
+  const fileId = getItemId(file)
+  if (!fileId) return
+  const selected = getSelectedIds()
+  if (selected.length > 1 && selected.includes(fileId)) return
+  // 按下时（pointerdown）可能已经单选了它，这里照样同步一次详情面板
+  if (!(selected.length === 1 && selected[0] === fileId)) {
+    clearSelection()
+    setSelected(fileId, true)
+  }
+  if ((file as FolderItem).type === 'folder') emit('folder-select', file as FolderItem)
+  else emit('file-click', file as AssetDataRow)
 }
 
 // 处理空白区域右键点击
@@ -4481,6 +4438,12 @@ const handleContextMenuClick = async (key: string, _item: MenuItem) => {
     case 'add-folder':
       handleAddFolder()
       break
+    case 'import-files':
+      emit('import-files')
+      break
+    case 'import-folder':
+      emit('import-folder')
+      break
     case 'refresh':
       handleRefresh()
       break
@@ -4531,13 +4494,13 @@ const handleContextMenuClick = async (key: string, _item: MenuItem) => {
       }
       break
     case 'upload-baiduyun':
-      if (currentRightClickAsset.value) {
-        await handleUploadToBaiduyun(currentRightClickAsset.value)
+      for (const item of menuActionSources() as Array<AssetDataRow | FolderItem>) {
+        await handleUploadToBaiduyun(item)
       }
       break
     case 'upload-webdav':
-      if (currentRightClickAsset.value) {
-        await handleUploadToWebdav(currentRightClickAsset.value)
+      for (const item of menuActionSources() as Array<AssetDataRow | FolderItem>) {
+        await handleUploadToWebdav(item)
       }
       break
     case 'reimport':
@@ -4842,9 +4805,7 @@ const handleAigcThumbnailComplete = async (payload: {
   if (folderKey && base64) {
     try {
       console.log('[AssetFileList] 开始使用视觉模型为AIGC模型命名:', folderKey)
-      const nameResult = await (window as any).api.dashScope.generate3DModelName({
-        imageBase64: base64
-      })
+      const nameResult = await dashScopeAPI.generate3DModelName(base64)
 
       if (nameResult.success && nameResult.name) {
         // 添加日期后缀
@@ -4860,6 +4821,17 @@ const handleAigcThumbnailComplete = async (payload: {
         await assetContext.refreshCurrentFolder()
       } else {
         console.warn('[AssetFileList] AI命名失败:', nameResult.error)
+        /*
+          只有「没绑看得懂图的模型」这一种才说出来：用户不去设置里绑一个，
+          这个功能永远不会好。原先这一路只落一行日志，用户看到的是文件夹
+          拿不到中文名、也不知道为什么。
+
+          网络抖动、余额不够、密钥解不开那几种不弹 —— 主进程不给 errorKey，
+          那些是一次性的失败，弹出来只会把用户赶去一个已经填好的页面。
+        */
+        if (nameResult.errorKey === NO_VISION_MODEL_ERROR_KEY) {
+          message.warning(t('assetManagement.aiNaming.noVisionModel'))
+        }
       }
     } catch (error) {
       console.error('[AssetFileList] AI命名异常:', error)
@@ -5236,6 +5208,7 @@ const handleRenameFolderConfirm = async (folderKey: string, newName: string) => 
 
 // 执行混合批量删除（文件与文件夹）
 const performMixedDelete = async (assetKeys: string[], folderKeys: string[]) => {
+  const removedKeys: string[] = []
   try {
     // 局域网协作库使用硬删除，避免 UNIQUE 约束冲突
     const isNetworkVault = currentVault.value?.vaultType === VaultType.NETWORK
@@ -5275,6 +5248,7 @@ const performMixedDelete = async (assetKeys: string[], folderKeys: string[]) => 
               )
             }
             assetContext.removeFiles(successKeys)
+            removedKeys.push(...successKeys)
           } else {
             message.error(
               resolveErrorText(results[0]?.result?.error, t('assetFileList.delete.batchFailed'))
@@ -5301,6 +5275,7 @@ const performMixedDelete = async (assetKeys: string[], folderKeys: string[]) => 
               )
             }
             assetContext.removeFiles(assetKeys)
+            removedKeys.push(...assetKeys)
           } else {
             message.error(result.error || t('assetFileList.delete.batchFailed'))
           }
@@ -5309,6 +5284,7 @@ const performMixedDelete = async (assetKeys: string[], folderKeys: string[]) => 
           const result = await assetDataAPI.batchDelete(assetKeys)
           const deletedCount = (result as any)?.deleted ?? assetKeys.length
           message.success(t('assetFileList.delete.filesDeleted', { count: deletedCount }))
+          removedKeys.push(...assetKeys)
         }
       } catch (err) {
         console.error('批量删除文件失败:', err)
@@ -5378,6 +5354,7 @@ const performMixedDelete = async (assetKeys: string[], folderKeys: string[]) => 
             assetContext.removeTreeNodes(successfullyDeletedKeys)
             // 乐观移除右侧列表中的文件夹条目
             assetContext.removeFiles(successfullyDeletedKeys)
+            removedKeys.push(...successfullyDeletedKeys)
           }
           if (failedKey) {
             message.warning(
@@ -5392,6 +5369,7 @@ const performMixedDelete = async (assetKeys: string[], folderKeys: string[]) => 
           await assetFolderAPI.batchDelete(folderKeys.map(String))
           // 本地库：全部成功才走到这里，移除所有选中的文件夹
           assetContext.removeTreeNodes(folderKeys.map(String))
+          removedKeys.push(...folderKeys.map(String))
         }
       } catch (err) {
         console.error('批量删除文件夹失败:', err)
@@ -5405,6 +5383,7 @@ const performMixedDelete = async (assetKeys: string[], folderKeys: string[]) => 
     }
   } finally {
     clearSelection()
+    if (removedKeys.length > 0) emit('items-removed', removedKeys)
   }
 }
 
@@ -5471,6 +5450,8 @@ const performRestoreInTrash = async (assetKeys: string[], folderKeys: string[]):
 
     if (restoredKeys.length > 0) {
       assetContext.removeFiles(restoredKeys)
+      setSelected(restoredKeys, false)
+      emit('items-removed', restoredKeys)
       // 文件夹回来了，树上得看得见
       if (folderKeys.length > 0) await assetContext.refreshTree()
     }
@@ -5525,6 +5506,8 @@ const performPermanentDeleteInTrash = async (
           )
         }
         assetContext.removeFiles(successKeys)
+        setSelected(successKeys, false)
+        emit('items-removed', successKeys)
       } else {
         message.error(
           resolveErrorText(
@@ -5567,6 +5550,8 @@ const performPermanentDeleteInTrash = async (
         )
       }
       assetContext.removeFiles(successKeys)
+      setSelected(successKeys, false)
+      emit('items-removed', successKeys)
       if (folderKeys.length > 0) await assetContext.refreshTree()
     } else {
       message.error(t('assetFileList.delete.permanentDeleteFailed'))
@@ -5585,8 +5570,33 @@ const deleteConfirmData = reactive({
   assetKeys: [] as string[],
   folderKeys: [] as string[],
   filesCount: 0,
-  foldersCount: 0
+  foldersCount: 0,
+  /** 只删一项时它的名字，确认框里直接写出来 */
+  name: ''
 })
+
+const deleteConfirmText = computed((): string => {
+  const { kind, params } = deleteConfirmMessage({
+    filesCount: deleteConfirmData.filesCount,
+    foldersCount: deleteConfirmData.foldersCount,
+    name: deleteConfirmData.name || undefined
+  })
+  const base = isNetworkVaultDelete.value
+    ? 'assetFileList.deleteConfirm.network.content'
+    : 'assetFileList.deleteConfirm.content'
+  return t(`${base}.${kind}`, params)
+})
+
+/** 按删除用的 key 找回列表里那一项的名字（只删一项时用） */
+const findDeleteTargetName = (assetKeys: string[], folderKeys: string[]): string => {
+  if (assetKeys.length + folderKeys.length !== 1) return ''
+  type Row = { type?: string; id?: unknown; assetKey?: unknown; name?: string; assetName?: string }
+  const rows = props.files as unknown as Row[]
+  const row = assetKeys.length
+    ? rows.find((f) => f.type !== 'folder' && String(f.assetKey || f.id) === assetKeys[0])
+    : rows.find((f) => f.type === 'folder' && String(f.id) === folderKeys[0])
+  return row?.name || row?.assetName || ''
+}
 
 const handleDeleteConfirmOk = async () => {
   if (deleteDontAskAgain.value) {
@@ -5636,8 +5646,23 @@ const processDeleteRequest = (assetKeys: string[], folderKeys: string[]) => {
   deleteConfirmData.folderKeys = folderKeys
   deleteConfirmData.filesCount = assetKeys.length
   deleteConfirmData.foldersCount = folderKeys.length
+  deleteConfirmData.name = findDeleteTargetName(assetKeys, folderKeys)
   deleteDontAskAgain.value = false
   deleteConfirmVisible.value = true
+}
+
+/**
+ * 右键菜单动作的对象，和「导入到工程」同一条规矩：右键点在选中集合里，处理整个集合；
+ * 点在集合外，只处理右键那一项。原来只要有选中就处理选中项 —— 选着 A、C 右键 B 删除，
+ * 删掉的是 A、C。
+ */
+const menuActionSources = (): unknown[] => {
+  const clicked = currentRightClickAsset.value
+  const selected = (selectedItems.value ?? []) as unknown[]
+  if (!clicked) return selected
+  const clickedId = getItemId(clicked)
+  const inSelection = selected.some((item) => getItemId(item as typeof clicked) === clickedId)
+  return inSelection && selected.length > 0 ? selected : [clicked]
 }
 
 /**
@@ -5648,12 +5673,7 @@ const processDeleteRequest = (assetKeys: string[], folderKeys: string[]) => {
  */
 const collectTrashTargets = (): { assetKeys: string[]; folderKeys: string[] } => {
   type TrashItem = { type?: string; assetKey?: string; id?: string; folderKey?: string }
-  const sources: TrashItem[] =
-    selectedItems.value && selectedItems.value.length > 0
-      ? (selectedItems.value as TrashItem[])
-      : currentRightClickAsset.value
-        ? [currentRightClickAsset.value as TrashItem]
-        : []
+  const sources = menuActionSources() as TrashItem[]
 
   const assetKeys = sources
     .filter((item) => item?.type !== 'folder')
@@ -5672,13 +5692,7 @@ const collectTrashTargets = (): { assetKeys: string[]; folderKeys: string[] } =>
 
 // 右键删除：优先删除当前选择集合，若无选择则删除右键项
 const handleBatchDeleteSelected = () => {
-  // 组装删除来源：优先选中项，其次右键项
-  const sources: any[] =
-    selectedItems.value && selectedItems.value.length > 0
-      ? (selectedItems.value as any[])
-      : currentRightClickAsset.value
-        ? [currentRightClickAsset.value as any]
-        : []
+  const sources = menuActionSources() as Array<{ type?: string; assetKey?: string; id?: string }>
 
   if (!sources.length) return
 
@@ -5981,6 +5995,12 @@ onMounted(async () => {
   // 设置在文件夹视图中显示回调（Ctrl+B）
   setLocateInFolderCallback(() => {
     emit('locate-in-folder')
+  })
+
+  // 新建文件夹（Ctrl+Shift+N）：和空白处右键菜单的「新建文件夹」同一个入口、同样的可用条件
+  setNewFolderCallback(() => {
+    if (!libraryCaps.value.canEditStructure || isTrashView.value) return
+    handleAddFolder()
   })
 
   // 监听 Spotlight 资产选中事件
@@ -6738,6 +6758,21 @@ async function handleAssetDragEnd(event: DragEvent): Promise<void> {
   display: flex;
   flex-direction: column;
 
+  // 多选（2 项及以上）时的数量条，和资料库浏览器的选中条同一种写法
+  .selection-bar {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 10px;
+    align-items: center;
+    padding: var(--space-2) var(--space-4);
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .selection-count {
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-sm);
+  }
+
   /* 自定义文件夹封面样式 */
   .custom-folder-cover {
     width: 100%;
@@ -6779,25 +6814,8 @@ async function handleAssetDragEnd(event: DragEvent): Promise<void> {
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      height: 200px;
+      min-height: 200px;
       color: var(--color-text-muted);
-
-      .empty-icon {
-        font-size: 48px;
-        margin-bottom: 16px;
-        opacity: 0.6;
-      }
-
-      .empty-text {
-        font-size: 16px;
-        font-weight: 500;
-        margin-bottom: 8px;
-      }
-
-      .empty-desc {
-        font-size: 14px;
-        opacity: 0.8;
-      }
     }
 
     .file-content-wrapper {

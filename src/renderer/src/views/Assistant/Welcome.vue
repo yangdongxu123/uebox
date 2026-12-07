@@ -16,11 +16,9 @@
           :chat-sid="sid"
           :pending-project-name="pendingProjectName"
           :hide-project-chip="!conversationMode"
+          :empty="messages.length === 0"
+          :running="isGenerating"
           @side-question="handleSideQuestion"
-          @clear="handleClearSession"
-          @export-image="exportAsImage"
-          @export-json="exportAsJSON"
-          @export-md="exportAsMarkdown"
         />
       </div>
 
@@ -62,6 +60,7 @@
 
       <section v-if="!conversationMode" class="composer-section">
         <InputComposer
+          ref="composerRef"
           :is-generating="isGenerating"
           :is-image-generation-mode="isImageGenerationMode"
           :is-agent-mode="true"
@@ -116,6 +115,7 @@
             variant="text"
             shape="circle"
             class="scroll-to-bottom-btn"
+            :aria-label="t('assistant.chat.scrollToBottom')"
             @click="scrollToBottom"
           >
             <template #icon>
@@ -198,12 +198,22 @@
           </button>
         </div>
         <!-- 工作室模式（/team）的任务板摘要。只有工作室对话才有，点开在右侧面板看全部 -->
+        <!-- 项目经理模式（/pm）：等你回应的确认单、阶段成果、交付，常驻输入框上方 -->
+        <PmClientDesk
+          v-if="teamBoard.team.value?.pm && browserSessionId"
+          :contract="teamBoard.team.value.pm"
+          :session-id="browserSessionId"
+          @send="sendPmMessage"
+          @draft="(text) => composerRef?.restoreText(text)"
+          @open-brief="openPmBrief"
+        />
         <TeamBoardPanel
           v-if="teamBoard.team.value"
           :team="teamBoard.team.value"
           @open="teamTab.show"
         />
         <InputComposer
+          ref="composerRef"
           :is-generating="isGenerating"
           :is-image-generation-mode="isImageGenerationMode"
           :is-agent-mode="true"
@@ -254,6 +264,7 @@
       :url="browserUrl"
       :navigation="browserNavigation"
       :group="browserGroup"
+      :find="browserFind"
       :visible="paneActive"
       @select-review="selectReviewTab"
       @close-review="closeFileReview"
@@ -285,6 +296,7 @@
           @end="teamBoard.end"
           @open-models="teamBoard.loadModels"
           @set-model="teamBoard.setMemberModel"
+          @set-thinking="teamBoard.setMemberThinking"
           @dismiss="teamBoard.dismissMember"
           @open-report="teamTab.openReport"
         />
@@ -361,8 +373,11 @@ import AgentBrowserPane from './components/AgentBrowserPane.vue'
 import FileReviewPane from './components/FileReviewPane.vue'
 import { provideFileReview } from './composables/useFileReview'
 import { useSessionBrowser } from './composables/useSessionBrowser'
+import { provideOpenInBrowser } from './composables/useOpenInBrowser'
 import { useChatSessionsStore, type BoundNotebook } from '../../store/modules/chatSessions'
 import TeamBoardPanel from './components/TeamBoardPanel.vue'
+import PmClientDesk from './components/PmClientDesk.vue'
+import { pmBriefFocus } from './components/pmBriefDraft'
 import TeamReportPane from './components/TeamReportPane.vue'
 import { useTeamBoard } from './composables/useTeamBoard'
 import { useTeamTab } from './composables/useTeamTab'
@@ -375,7 +390,6 @@ import {
 } from '../../store/modules/chatMessages'
 import { useVaultStore } from '../../store/modules/vaultStore'
 import { message } from '@renderer/utils/messageManager'
-import { confirmDialog } from '@renderer/utils/dialog'
 import { PhCaretCircleDown, PhTarget, PhX } from '@phosphor-icons/vue'
 import { useGreeting } from './composables/useGreeting'
 import { useContextChips } from './composables/useContextChips'
@@ -405,6 +419,7 @@ import { useAgentStreamStore } from '../../store/modules/agentStream'
 import { useFollowUpQueueStore } from '../../store/modules/followUpQueue'
 import { agentV3API } from '@renderer/api/agentV3'
 import { branchChat } from './composables/chatBranch'
+import { askDiscardLaterTurns, countLaterTurns } from './composables/discardLaterTurns'
 import { countUserTurnsBefore, rewindTranscript } from './composables/transcriptRewind'
 import { openSideQuestion } from './composables/sideQuestion'
 import {
@@ -416,7 +431,7 @@ import {
   type SelfCheckInput
 } from './composables/selfCheck'
 import { SESSION_PROJECT_KEY } from './composables/reviewOpenProject'
-import { captureChatAsPng } from './components/chatImageExport'
+import { pendingMessageJump } from '@renderer/utils/chatMessageJump'
 
 const chatStore = useChatSessionsStore()
 const tabsStore = useTabsStore()
@@ -500,7 +515,7 @@ const boundNotebook = computed<BoundNotebook | null>(() => {
 })
 
 // ==================== 智能推荐芯片（使用 composable）====================
-const { contextChips, updateContextChips } = useContextChips()
+const { updateContextChips } = useContextChips()
 
 const props = defineProps({
   forceChatView: {
@@ -596,6 +611,7 @@ const isChatMode = computed<boolean>(() => {
 const chatContainerRef = ref<HTMLElement | null>(null)
 const chatLogRef = ref<{
   scrollToBottom: (options?: { behavior?: ScrollBehavior }) => void
+  scrollToMessage: (messageId: string) => boolean
   stopAutoScroll: () => void
   isNearBottom: () => boolean
   getScrollElement: () => HTMLElement | null
@@ -629,7 +645,9 @@ const chatComposerRef = ref<HTMLElement | null>(null)
  * 审批框停靠位的函数 ref。绑在输入框上方那个空 div 上，
  * 应用级的 `SensitiveActionConfirm` 会把内容 Teleport 到这里。
  */
-const setApprovalDock = provideApprovalDock()
+const setApprovalDock = provideApprovalDock(sid)
+/** 输入框。欢迎态和对话态各一个，同一时刻只挂着一个 */
+const composerRef = ref<InstanceType<typeof InputComposer> | null>(null)
 
 const composerHeightPx = ref(0)
 const composerHeightVar = computed(() => {
@@ -841,7 +859,6 @@ const {
   stopAgent,
   steerAgent,
   resumeAgent,
-  clearConversationHistory,
   // keep-alive 生命周期支持
   setupAgentListeners,
   cleanupAgentListeners
@@ -928,9 +945,22 @@ const voiceStatusText = computed(() =>
         `assistantInputComposer.voice.status.${voice.phase.value === 'idle' ? 'listening' : voice.phase.value}`
       )
 )
+// 没连上的报错只在点麦克风的那条对话里显示；新开的对话不带上一条的报错
 const showVoiceStatus = computed(
-  () => voice.connecting.value || voice.active.value || Boolean(voice.error.value)
+  () =>
+    voice.connecting.value ||
+    voice.active.value ||
+    (Boolean(voice.error.value) && voiceChatSid() === sid.value)
 )
+
+/** 没连上的那条语音报错只属于点麦克风那一刻：换了对话或离开页面就收起 */
+function dismissIdleVoiceError(): void {
+  if (voice.error.value && !voice.active.value && !voice.connecting.value) voice.clearError()
+}
+watch(sid, (next, prev) => {
+  if (prev && next !== prev) dismissIdleVoiceError()
+})
+onDeactivated(dismissIdleVoiceError)
 
 function openVoiceCall(): void {
   router.push({ name: 'AssistantWelcome', query: { sid: voiceChatSid() } })
@@ -1533,6 +1563,27 @@ const restoreSessionState = (targetSid: string): void => {
 }
 
 /**
+ * 从全局搜索点进来：等这条对话的消息读出来、切换对话的滚动恢复跑完，再滚到命中的那条。
+ * 消息已经不在了（被删、被分支截掉）就只打开对话。
+ */
+watch(
+  [pendingMessageJump, sid, () => messages.value.length],
+  () => {
+    const jump = pendingMessageJump.value
+    if (!jump || jump.sid !== sid.value || messages.value.length === 0) return
+    if (!messages.value.some((m) => m.id === jump.messageId)) {
+      pendingMessageJump.value = null
+      return
+    }
+    setTimeout(() => {
+      if (pendingMessageJump.value !== jump) return
+      if (chatLogRef.value?.scrollToMessage(jump.messageId)) pendingMessageJump.value = null
+    }, 200)
+  },
+  { immediate: true }
+)
+
+/**
  * 监听对话ID变化(URL)，恢复对应对话的Agent模式状态
  */
 watch(
@@ -1584,6 +1635,11 @@ watch(isImageGenerationMode, (newValue) => {
 function handleSuggestionClick(item: SuggestionItem): void {
   const q = String(item.prompt || item.title || '').trim()
   if (!q) return
+  // 走输入框的发送：没选模型时由它拦下，和用户自己敲回车一样
+  if (composerRef.value) {
+    composerRef.value.submitText(q)
+    return
+  }
   handleSend({ content: q, images: [] })
 }
 
@@ -1717,6 +1773,14 @@ function isImageGenerationMessage(content: string): boolean {
  * 停不干净（卡在审批框、工具没退出）就别发，如实说一声让他稍后再试 ——
  * 硬发下去撞到的还是那句话，只是这次是我们自己撞上去的。
  */
+/**
+ * 输入框认为 Agent 模型可用。没挂输入框时不拦，交给后面的报错。
+ * 只给重新生成、编辑重发用，它们不动输入框，提示里不提草稿。
+ */
+function agentModelReady(): boolean {
+  return composerRef.value?.requireAgentModel?.({ keepsDraft: false }) ?? true
+}
+
 async function ensureIdleBeforeResend(): Promise<boolean> {
   if (!isGenerating.value) return true
 
@@ -1735,6 +1799,25 @@ async function ensureIdleBeforeResend(): Promise<boolean> {
  * @param payload 气泡信息
  */
 async function handleBubbleRetry(payload: { id: string; content: string }): Promise<void> {
+  // 没配模型时和发送一样拦在输入框，必须在问、删任何消息之前：先删后报错等于白丢一轮。
+  // 生图重画不走 Agent 模型，不拦。
+  if (!isImageGenerationMessage(String(payload.content || '').trim()) && !agentModelReady()) {
+    return
+  }
+
+  // 不是最后一轮：后面几轮会一起删掉，先问
+  const retryIndex = messages.value.findIndex((m) => m.id === payload.id)
+  const laterRetryTurns = retryIndex < 0 ? 0 : countLaterTurns(messages.value, retryIndex)
+  if (laterRetryTurns > 0) {
+    const choice = await askDiscardLaterTurns({
+      title: t('assistant.chat.regenerate'),
+      count: laterRetryTurns,
+      okText: t('assistant.chat.discardAndRegenerate'),
+      t
+    })
+    if (choice === 'cancel') return
+  }
+
   // 先停干净再重来。放在删消息之前：停不下来时这一步要能原样退出
   if (!(await ensureIdleBeforeResend())) return
 
@@ -1837,7 +1920,12 @@ function handleBubbleSuggest(payload: { id: string; text: string }): void {
     chatLogRef.value.setUserScrolledAway(false)
   }
 
-  handleSend({ content: q, images: [] })
+  // 走输入框的发送：没选模型时由它拦下，和用户自己敲回车一样
+  if (composerRef.value) {
+    composerRef.value.submitText(q)
+  } else {
+    handleSend({ content: q, images: [] })
+  }
 
   // 强制滚动到底部并保持贴底
   nextTick(() => {
@@ -1856,13 +1944,18 @@ function handleBubbleSuggest(payload: { id: string; text: string }): void {
  * 先清队列再停：停下来会让主进程发 `released`，而接那条的
  * `followUpDelivery` 只看队列里还有没有货。反过来写就会正好赶在清空前投递出去。
  */
-function stopAgentAndDropQueue(): void {
+function stopAgentAndDropQueue(): Promise<boolean> {
+  // 排着的话退回输入框，不悄悄丢掉：停掉的是这一轮，不是用户写好的下一句
+  const dropped = listFollowUps(followUpQueues.value, sid.value)
+    .map((item) => item.text.trim())
+    .filter(Boolean)
   followUpQueues.value = clearFollowUps(followUpQueues.value, sid.value)
-  stopAgent()
+  if (dropped.length > 0) composerRef.value?.restoreText(dropped.join('\n\n'))
+  return stopAgent()
 }
 
 function handleBubbleStop(): void {
-  stopAgentAndDropQueue()
+  void stopAgentAndDropQueue()
 }
 
 /**
@@ -1885,7 +1978,7 @@ function handleComposerStop(): void {
     voice.interrupt()
     return
   }
-  stopAgentAndDropQueue()
+  void stopAgentAndDropQueue()
 }
 
 /**
@@ -1926,6 +2019,31 @@ async function handleComposerSteer(payload: {
   })
   // 没插进去：用户打的字和附件不能就这么没了（输入框为了不卡手，发出时先摘掉了）
   if (!steered) payload.restore?.()
+}
+
+/**
+ * 项目经理模式：甲方在「待你确认」上点了按钮，把同一件事告诉项目经理。
+ *
+ * 这一轮还在跑就插话，不排队：排到下一轮的话，交付闸在这一轮收尾时已经看到甲方确认过、
+ * 不再等甲方，会推项目经理「还没过验收」，而它还不知道甲方确认了（2026-11-22 真机）。
+ * 插不进去（这一轮刚好收尾）再按普通消息发。
+ */
+/** 确认单卡片上点「验收标准 N 条」：打开团队任务页签，滚到整张确认单 */
+function openPmBrief(): void {
+  teamTab.show()
+  pmBriefFocus.value++
+}
+
+function sendPmMessage(text: string): void {
+  if (!isGenerating.value) {
+    composerRef.value?.submitText(text)
+    return
+  }
+  void handleComposerSteer({
+    text,
+    images: [],
+    restore: () => composerRef.value?.submitText(text)
+  })
 }
 
 /** 消息气泡上的操作按钮：报错后的「接着跑」、审查之后的「让它自证」「交给 AI 修」 */
@@ -2027,11 +2145,36 @@ async function handleUserConfirmEdit(payload: {
   id: string
   newContent: string
   originalContent: ChatMessageContent
+  reopen?: () => void
 }): Promise<void> {
   const { id: messageId, newContent, originalContent } = payload
 
+  // 同 handleBubbleRetry：没配模型先拦下，编辑内容原样留着
+  if (!agentModelReady()) {
+    payload.reopen?.()
+    return
+  }
+
+  const editIndex = messages.value.findIndex((m) => m.id === messageId)
+  const laterEditTurns = editIndex < 0 ? 0 : countLaterTurns(messages.value, editIndex)
+  if (laterEditTurns > 0) {
+    const choice = await askDiscardLaterTurns({
+      title: t('assistant.chat.editMessage'),
+      count: laterEditTurns,
+      okText: t('assistant.chat.discardAndResend'),
+      t
+    })
+    if (choice !== 'continue') {
+      payload.reopen?.()
+      return
+    }
+  }
+
   // 同 handleBubbleRetry：编辑后重发也是开新一轮，先把旧的那轮停干净
-  if (!(await ensureIdleBeforeResend())) return
+  if (!(await ensureIdleBeforeResend())) {
+    payload.reopen?.()
+    return
+  }
 
   // 找到当前用户消息的索引
   const msgIndex = messages.value.findIndex((m) => m.id === messageId)
@@ -2260,104 +2403,6 @@ async function handleOpenLocation(folderKey: string, assetKey?: string): Promise
  */
 function handleFollowupsReady(): void {
   stickToBottomFor(800)
-}
-
-/**
- * 清空当前对话消息并重置为欢迎态。
- */
-function handleClearSession(): void {
-  confirmDialog({
-    title: t('assistant.chat.clearConfirmTitle'),
-    content: t('assistant.chat.clearConfirmContent'),
-    okText: t('common.clear'),
-    cancelText: t('common.cancel'),
-    onOk: async () => {
-      // 语音是应用级的一路，只有清的是**这次通话绑的那条**对话才挂断
-      if (sid.value === voiceChatSid()) await voice.stop()
-      // 清除前端消息
-      chatMsgStore.clearSessionMessages(sid.value)
-      chatStore.clearPreview(sid.value)
-      contextChips.value = []
-
-      // 🔴 关键修复：同步清除前端 Agent 对话历史
-      // 避免清空后第一坡消息因残留的旧历史而被误处理
-      clearConversationHistory(sid.value)
-    }
-  })
-}
-
-let exportingImage = false
-
-/**
- * 把当前对话从第一条到最后一条导出为一张 PNG 长图。
- */
-async function exportAsImage(): Promise<void> {
-  const scrollElement = chatLogRef.value?.getScrollElement()
-  if (!scrollElement || messages.value.length === 0) {
-    message.warning(t('assistant.topNav.exportImageEmpty'))
-    return
-  }
-  if (exportingImage) return
-
-  exportingImage = true
-  const hideLoading = message.loading(t('assistant.topNav.exportImagePreparing'), 0)
-  try {
-    await nextTick()
-    const blob = await captureChatAsPng(scrollElement)
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `assistant_${sid.value}.png`
-    a.click()
-    URL.revokeObjectURL(url)
-    message.success(t('assistant.topNav.exportImageSuccess'))
-  } catch (error) {
-    console.error('[Assistant] Export conversation image failed:', error)
-    message.error(t('assistant.topNav.exportImageFailed'))
-  } finally {
-    hideLoading()
-    exportingImage = false
-  }
-}
-
-/**
- * 导出当前对话为JSON文件。
- */
-function exportAsJSON(): void {
-  const data = messages.value.map((m) => ({
-    id: m.id,
-    role: m.role,
-    content: m.content,
-    status: m.status || 'done'
-  }))
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `assistant_${sid.value}.json`
-  a.click()
-  URL.revokeObjectURL(url)
-}
-
-/**
- * 导出当前对话为Markdown文件。
- */
-function exportAsMarkdown(): void {
-  const lines = messages.value.map((m) => {
-    const prefix = m.role === 'user' ? t('assistant.export.user') : t('assistant.export.assistant')
-    const content = String(m.content || '')
-    if (content.includes('\n')) {
-      return `${prefix}：\n\n\`\`\`\n${content}\n\`\`\`\n`
-    }
-    return `${prefix}：${content}`
-  })
-  const blob = new Blob([lines.join('\n\n')], { type: 'text/markdown' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `assistant_${sid.value}.md`
-  a.click()
-  URL.revokeObjectURL(url)
 }
 
 /**
@@ -2702,7 +2747,8 @@ const {
   open: browserPaneOpen,
   url: browserUrl,
   navigation: browserNavigation,
-  group: browserGroup
+  group: browserGroup,
+  find: browserFind
 } = useSessionBrowser(browserSessionId, paneActive, () => {
   message.error(t('assistant.browserPane.restoreFailed'))
 })
@@ -2723,6 +2769,7 @@ function selectBrowserPage(): void {
   teamTab.blur()
   selectBrowserTab()
 }
+provideOpenInBrowser(browserSessionId, selectBrowserPage)
 </script>
 
 <style scoped lang="less">
@@ -2812,6 +2859,19 @@ function selectBrowserPage(): void {
   width: 100%;
   z-index: 10;
   justify-content: center;
+}
+
+/*
+ * 对话页的顶栏浮在消息列表上。透明时滚上去的消息（「本轮改动」的「审查」）
+ * 和右上角的项目胶囊叠在一起，点到的是胶囊。铺上内容区的底色，让消息藏到顶栏下面；
+ * 右边让出消息列表的滚动条。
+ */
+.assistant-welcome.is-conversation .sticky-header {
+  top: 0;
+  left: 0;
+  width: calc(100% - var(--space-2));
+  padding-top: var(--space-3);
+  background: var(--color-bg-surface);
 }
 
 .hero {
@@ -2946,7 +3006,7 @@ function selectBrowserPage(): void {
 .scroll-to-bottom-btn {
   :deep(svg) {
     font-size: 30px;
-    color: #ffffffa9;
+    color: var(--color-text-secondary);
   }
 }
 

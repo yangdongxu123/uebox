@@ -113,6 +113,57 @@ describe('输入框首次发送与恢复', () => {
     wrapper.unmount()
   })
 
+  it('重新生成、编辑重发前的模型检查：没模型时拦下并打开模型选择，有模型时放行', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = await composer()
+      const vm = wrapper.vm as unknown as { requireAgentModel: () => boolean }
+      expect(vm.requireAgentModel()).toBe(false)
+      vi.runAllTimers()
+      await flushPromises()
+      expect(mocks.info).toHaveBeenCalled()
+      expect(wrapper.find('.agent-model-settings').exists()).toBe(true)
+      wrapper.unmount()
+
+      mocks.settings.mockResolvedValue(ready)
+      const readyWrapper = await composer()
+      expect(
+        (readyWrapper.vm as unknown as { requireAgentModel: () => boolean }).requireAgentModel()
+      ).toBe(true)
+      readyWrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('输入框空着按退格：去掉目标模式标签', async () => {
+    const wrapper = await composer()
+    await wrapper.get('textarea').setValue('/goal ')
+    expect(wrapper.find('.goal-mode').exists()).toBe(true)
+    await wrapper.get('textarea').trigger('keydown', { key: 'Backspace' })
+    expect(wrapper.find('.goal-mode').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('输入框空着按退格：生图模式下请求退出生图', async () => {
+    const wrapper = await composer()
+    await wrapper.setProps({ isImageGenerationMode: true })
+    await wrapper.get('textarea').trigger('keydown', { key: 'Backspace' })
+    expect(wrapper.emitted('cancel-image-generation')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('「+」面板开着、焦点不在输入框时，Esc 也能关掉', async () => {
+    const wrapper = await composer()
+    await wrapper.get('.plus-btn').trigger('click')
+    expect(wrapper.get('.plus-btn').attributes('aria-expanded')).toBe('true')
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(wrapper.get('.plus-btn').attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
+
   it('没有模型仍可使用本地压缩命令，不被模型设置挡住', async () => {
     const wrapper = await composer()
     await wrapper.get('textarea').setValue('/compact')
@@ -120,5 +171,91 @@ describe('输入框首次发送与恢复', () => {
     expect(wrapper.emitted('run-command')?.[0]).toEqual(['compact'])
     expect(wrapper.emitted('send')).toBeUndefined()
     wrapper.unmount()
+  })
+})
+
+describe('输入框复验修复', () => {
+  type ComposerVm = {
+    requireAgentModel: (options?: { keepsDraft?: boolean }) => boolean
+    submitText: (text: string) => void
+  }
+
+  it('重新生成、编辑重发被拦时只提示选模型，不提草稿', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = await composer()
+      const vm = wrapper.vm as unknown as ComposerVm
+      expect(vm.requireAgentModel({ keepsDraft: false })).toBe(false)
+      vi.runAllTimers()
+      expect(mocks.info).toHaveBeenLastCalledWith('请先选择可用模型')
+      expect(vm.requireAgentModel()).toBe(false)
+      vi.runAllTimers()
+      expect(mocks.info).toHaveBeenLastCalledWith('请先选择可用模型，草稿和附件已保留')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('同一张建议卡片点两次，文字只插到草稿前面一次', async () => {
+    const wrapper = await composer()
+    const vm = wrapper.vm as unknown as ComposerVm
+    await wrapper.get('textarea').setValue('我自己的草稿')
+    vm.submitText('撤销这次替换')
+    vm.submitText('撤销这次替换')
+    await flushPromises()
+    expect(wrapper.get('textarea').element.value).toBe('撤销这次替换\n\n我自己的草稿')
+    wrapper.unmount()
+  })
+
+  it('输入为空按回车什么都不做，不弹模型选择', async () => {
+    const wrapper = await composer()
+    await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(wrapper.find('.agent-model-dropdown').exists()).toBe(false)
+    expect(mocks.info).not.toHaveBeenCalled()
+    expect(wrapper.emitted('send')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('模型面板被拦截自动打开后，Esc 能关掉', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = await composer()
+      ;(wrapper.vm as unknown as ComposerVm).requireAgentModel({ keepsDraft: false })
+      vi.runAllTimers()
+      await flushPromises()
+      expect(wrapper.find('.agent-model-dropdown').exists()).toBe(true)
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      expect(wrapper.find('.agent-model-dropdown').exists()).toBe(false)
+
+      // 焦点在输入框里时同样先关面板
+      ;(wrapper.vm as unknown as ComposerVm).requireAgentModel({ keepsDraft: false })
+      vi.runAllTimers()
+      await flushPromises()
+      expect(wrapper.find('.agent-model-dropdown').exists()).toBe(true)
+      await wrapper.get('textarea').trigger('keydown', { key: 'Escape' })
+      expect(wrapper.find('.agent-model-dropdown').exists()).toBe(false)
+
+      // 焦点在别处的输入框（正在编辑的历史消息）：Esc 只关面板，不传给那个输入框
+      const editBox = document.createElement('textarea')
+      const editEsc = vi.fn()
+      editBox.addEventListener('keydown', editEsc)
+      document.body.appendChild(editBox)
+      ;(wrapper.vm as unknown as ComposerVm).requireAgentModel({ keepsDraft: false })
+      vi.runAllTimers()
+      await flushPromises()
+      editBox.focus()
+      editBox.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      expect(wrapper.find('.agent-model-dropdown').exists()).toBe(false)
+      expect(editEsc).not.toHaveBeenCalled()
+      editBox.remove()
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

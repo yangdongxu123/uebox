@@ -8,7 +8,7 @@ import * as path from 'path'
 import * as fs from 'fs/promises'
 import { Server } from 'http'
 import { getAppWindows } from '../../appWindows'
-import { isBrowserToolName } from '../../agent-v3/tools/toolNames'
+import { isBrowserToolName, isComputerToolName } from '../../agent-v3/tools/toolNames'
 // 只要类型，编译后不留 import —— agent-v3 那一大坨仍旧走下面的动态 import
 import type { UnrealAgentTool } from '../../agent-v3/tools/defineTool'
 import { logger } from '../logger'
@@ -847,7 +847,7 @@ export class HttpServer {
       // 它们本来就不在 `buildAllTools()` 里（构造点收在 resolveTools），这里
       // 是第二道闸：这个端点直接 execute，不经审批门 —— 而浏览器带着用户真实的
       // 登录态，评测脚手架不该能打开网站或点页面。
-      if (isBrowserToolName(name)) {
+      if (isBrowserToolName(name) || isComputerToolName(name)) {
         res.status(403).json({
           success: false,
           error: `${name} 需要用户逐次审批，不能从调试接口执行`
@@ -1095,6 +1095,10 @@ export class HttpServer {
         ...(typeof req.body.toolSearchEnabled === 'boolean'
           ? { toolSearchEnabled: req.body.toolSearchEnabled }
           : {}),
+        // 工具搜索的固定清单模式。台架拿它和加载模式做 A/B，不改设置文件
+        ...(typeof req.body.toolListFixed === 'boolean'
+          ? { toolListFixed: req.body.toolListFixed }
+          : {}),
         // 推理档位。调试端点原先不透传它，于是台架只能跑模型的默认档，
         // 而「换个推理档还会不会错」正是判断问题出在模型还是工具上的第一问。
         // 端点比 agent 窄，测出来的就不是 agent 的能力。
@@ -1107,6 +1111,16 @@ export class HttpServer {
         // 台架上跑出来的提示词就不是用户那份（同 `thinkingLevel` 的道理）
         uiLanguage: currentMainLanguage(),
         modelRequest: { role: 'agent', agentType: 'agent-v3', ...(pin ? { pin } : {}) },
+        // 工头一个模型、`task` 子任务另一个（子任务拆分对比的混搭组）
+        ...(typeof req.body?.subAgentModel?.providerId === 'string' &&
+        typeof req.body?.subAgentModel?.modelId === 'string'
+          ? {
+              subAgentModel: {
+                providerId: req.body.subAgentModel.providerId,
+                modelId: req.body.subAgentModel.modelId
+              }
+            }
+          : {}),
         ...(wrapTools ? { wrapTools } : {}),
         // 评测跑在真实工程上，所以**不能**用 yolo。
         //
@@ -1123,7 +1137,12 @@ export class HttpServer {
           // 浏览器工具在这条路上根本不该出现（`resolveTools` 认的是「有没有
           // 真实审批 UI」，而这里只是个自动点头的函数），但闸门要按最坏情况写：
           // 一旦出现就拒绝并记账，绝不 auto-approve —— 它带着用户真实的登录态。
-          if (LOCAL_DISK_TOOLS.includes(request.toolName) || isBrowserToolName(request.toolName)) {
+          // 操作电脑同理：评测脚本不该去点用户桌面上的程序
+          if (
+            LOCAL_DISK_TOOLS.includes(request.toolName) ||
+            isBrowserToolName(request.toolName) ||
+            isComputerToolName(request.toolName)
+          ) {
             blockedApprovals.push({ tool: request.toolName, args: request.args })
             return 'reject'
           }
@@ -1206,6 +1225,11 @@ export class HttpServer {
                 .map((b) => b.text ?? '')
                 .join('\n')
                 .slice(0, 400)
+              // `task` 子任务的请求不进主对话的 usage，不单独留这份，子任务花的钱就看不见
+              const subUsage = (event.result as { details?: { usage?: unknown } })?.details?.usage
+              if (event.toolName === 'task' && subUsage) {
+                ;(entry as { subUsage?: unknown }).subUsage = subUsage
+              }
             }
             break
           }

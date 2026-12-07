@@ -2,7 +2,6 @@
  * 「团队任务」面板的数据模型：把主进程那几本账（名册、活、留言、事件、任务板、验收）
  * 拼成界面要回答的三件事 —— 干完没有、交回了什么、谁在忙。
  *
- * 两种画风（像素的委托板、简约的泳道）读的是同一份模型，只是画法不同。
  * 纯函数，不碰 i18n：只给「哪种情况、填什么」，文案由组件定。
  * 设计见 docs/团队任务板可读性-2026-10-14.md。
  */
@@ -19,11 +18,12 @@ import {
   type TeamVerdict
 } from '@core/shared/agentTeam'
 
+import { waitingOnClient } from '@core/shared/pmContract'
 import { parseTeamMail } from './teamBoardText'
 import { memberStatus, summarizeReport, type MemberStatus } from './teamBoardView'
 import { hairStyle } from './teamOffice/officeInput'
 import { modelLook, type ModelLook } from './teamOffice/modelLook'
-import { CREW_COUNT } from './teamOffice/officePalette'
+import { CREW_COUNT } from './teamOffice/officeStyle'
 
 const key = (name: string): string => name.trim().toLowerCase()
 
@@ -270,10 +270,11 @@ function settledStatus(status: MemberStatus, mine: readonly JobView[]): MemberSt
  * - planning：在跑，但还没有活派出去（制作人在想、在招人）
  * - working：有活在干
  * - alert：有活停下了，或任务板上有这一轮的受阻项
+ * - client：项目经理模式，没在跑，在等甲方确认或回答（不然会显示成「待命」，像是没事可做）
  * - done：这一轮跑完了
  * - idle：没在跑，这一轮也没派过活
  */
-export type BoardPhase = 'planning' | 'working' | 'alert' | 'done' | 'idle'
+export type BoardPhase = 'planning' | 'working' | 'alert' | 'client' | 'done' | 'idle'
 
 export interface BoardModel {
   phase: BoardPhase
@@ -297,8 +298,6 @@ export interface BoardModel {
   crew: CrewView[]
   /** 全部往来、交付、事件，新的在前 */
   log: LogEntry[]
-  /** 全队事件，旧的在前（泳道上那几条竖线） */
-  events: TeamEvent[]
 }
 
 /** 崩溃之后多久之内，在受影响的人身上挂个小闪电 */
@@ -408,9 +407,11 @@ export function buildBoardModel(
         ? round.some((job) => job.state === 'writing')
           ? 'working'
           : 'planning'
-        : round.length > 0
-          ? 'done'
-          : 'idle'
+        : team.pm && waitingOnClient(team.pm).length > 0
+          ? 'client'
+          : round.length > 0
+            ? 'done'
+            : 'idle'
 
   const verdict =
     team.verdict && !running && (team.verdictAt ?? 0) >= roundStart
@@ -422,7 +423,7 @@ export function buildBoardModel(
         }
       : null
 
-  return { phase, working, stopped, stops, blocked, verdict, round, earlier, crew, log, events }
+  return { phase, working, stopped, stops, blocked, verdict, round, earlier, crew, log }
 }
 
 /** 这一轮停下、没重开、同一个人之后也没再接活的。`jobs` 旧的在前，返回新的在前 */

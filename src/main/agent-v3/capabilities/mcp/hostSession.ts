@@ -49,7 +49,7 @@ import {
   runWithEditorScreenshotScope
 } from '../../core/editorScreenshotScope'
 import {
-  getTargetProjectPath,
+  getCallTargetProjectPath,
   runWithTargetConnectionId,
   type TargetProjectRef
 } from '../../core/projectTargetContext'
@@ -193,6 +193,7 @@ export async function setupMcpSession(request: McpSessionRequest): Promise<McpSe
     mode: request.readOnly ? 'ask' : 'agent',
     toolSearchEnabled: false,
     disabledToolNames: settings.agentDisabledTools,
+    computerUseEnabled: settings.agentComputerUseEnabled !== false,
     editorScreenshotEnabled: EDITOR_SCREENSHOT_DEFAULT,
     skillLearning,
     skills,
@@ -413,7 +414,7 @@ async function startHybridHost(
     runTool: (current, fn) =>
       runWithEditorScreenshotScope(EDITOR_SCREENSHOT_DEFAULT, () =>
         runWithEditorKey(() =>
-          current.projectPath && !getTargetProjectPath()
+          current.projectPath && !getCallTargetProjectPath()
             ? runWithTargetConnectionId(externalTeamTarget(current.projectPath), fn)
             : fn()
         )
@@ -515,5 +516,6 @@ async function setupProducerSession(): Promise<McpSessionSetup> {
       { teamOf: team.producerTeam, running: runningHybridTeam }
     )
   )
-  return { tools, instructions: PRODUCER_INSTRUCTIONS, dispose: team.dispose }
+  // 队员的活从制作人的调用里派出去，不能共用制作人这条会话的目标（见 `McpSessionSetup.perCallTarget`）
+  return { tools, instructions: PRODUCER_INSTRUCTIONS, dispose: team.dispose, perCallTarget: true }
 }

@@ -55,6 +55,8 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
         assetCrossVaultSearch?: boolean
         assetReadonlyLock?: boolean
         agentBrowserAllowLocalNetwork?: boolean
+        agentComputerUseEnabled?: boolean
+        modelConfigMode?: 'simple' | 'advanced'
       }
     ) => {
       if (typeof settings.autoLaunch === 'boolean') {
@@ -134,6 +136,12 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
       }
       if (typeof settings.agentBrowserAllowLocalNetwork === 'boolean') {
         appSettingsManager.setAgentBrowserAllowLocalNetwork(settings.agentBrowserAllowLocalNetwork)
+      }
+      if (typeof settings.agentComputerUseEnabled === 'boolean') {
+        appSettingsManager.setAgentComputerUseEnabled(settings.agentComputerUseEnabled)
+      }
+      if (settings.modelConfigMode === 'simple' || settings.modelConfigMode === 'advanced') {
+        appSettingsManager.setModelConfigMode(settings.modelConfigMode)
       }
       return { success: true }
     }

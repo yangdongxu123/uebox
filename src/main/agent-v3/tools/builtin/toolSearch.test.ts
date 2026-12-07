@@ -27,7 +27,7 @@ async function search(
   evicted?: string[]
   addedToolNames?: string[]
   loadedGroups?: string[]
-  directories?: { namespace: string }[]
+  directories?: { namespace: string; tools: string[] }[]
   hint?: string
   nextOffset: number | null
 }> {
@@ -133,7 +133,7 @@ describe('Beta 工具搜索', () => {
     const a = tool('a', 'ue.material', 'a'.repeat(35000))
     const b = tool('b', 'ue.blueprint', 'b'.repeat(35000))
     const catalog = [resident, a, b]
-    const controller = createToolSearch(catalog, () => catalog)
+    const controller = createToolSearch(catalog, () => catalog, { ue_save: true })
     expect(controller.getTools()).toContain(resident)
     await search(controller, { names: ['a'] })
     await search(controller, { names: ['b'] })
@@ -231,12 +231,13 @@ describe('Beta 工具搜索', () => {
      * 于是模型再搜一次，正是要消灭的那种连发。
      */
     it('命中的常驻工具不占名额、不当分母，但仍然回在 loaded 里', async () => {
-      // `ue_save` 在内置常驻清单里；描述写得比折叠组更贴题，足以当头名
+      // `ue_save` 被用户设成常驻；描述写得比折叠组更贴题，足以当头名
       const withResident = [
         tool('ue_save', 'ue.editor', '整理 整理 整理 资产 资产 资产'),
         tool('content_organize', 'ue.content', '整理 资产')
       ]
       const controller = createToolSearch(withResident, () => withResident, {
+        ue_save: true,
         content_organize: false
       })
       const page = await search(controller, { query: '整理资产', limit: 1 })
@@ -249,7 +250,7 @@ describe('Beta 工具搜索', () => {
 
     it('只命中常驻工具时说清楚是「已经有了」，不说未命中', async () => {
       const onlyResident = [tool('ue_save', 'ue.editor', '保存 存盘')]
-      const controller = createToolSearch(onlyResident, () => onlyResident)
+      const controller = createToolSearch(onlyResident, () => onlyResident, { ue_save: true })
       const page = await search(controller, { query: '保存' })
       expect(page.addedToolNames).toEqual([])
       expect(page.loaded?.map((entry) => entry.name)).toEqual(['ue_save'])
@@ -268,27 +269,6 @@ describe('Beta 工具搜索', () => {
     expect(result.loaded).toHaveLength(6)
     expect(result.nextOffset).toBe(null)
     expect(controller.getTools()).toEqual(expect.arrayContaining(catalog))
-  })
-
-  /*
-   * 小组整组常驻，理由是 prompt cache 的账：常驻字节每轮只收 0.1×，而每加载
-   * 一组要全价重写一次前缀 —— 小组摊不平。算式见 `RESIDENT_TOOL_GROUPS`。
-   */
-  describe('整组常驻', () => {
-    it('组在名单里就首发，哪怕工具本身没被点名', () => {
-      const catalog = [tool('ue_restart_editor', 'ue.editor'), tool('material_write')]
-      const controller = createToolSearch(catalog, () => catalog)
-      expect(controller.getTools().map((entry) => entry.name)).toEqual([
-        'search_tools',
-        'ue_restart_editor'
-      ])
-    })
-
-    it('整组常驻仍然让位给用户的差量', () => {
-      const catalog = [tool('ue_restart_editor', 'ue.editor')]
-      const controller = createToolSearch(catalog, () => catalog, { ue_restart_editor: false })
-      expect(controller.getTools().map((entry) => entry.name)).toEqual(['search_tools'])
-    })
   })
 
   /*
@@ -339,17 +319,31 @@ describe('Beta 工具搜索', () => {
       tool('blueprint_add', 'ue.blueprint', '蓝图')
     ]
     const controller = createToolSearch(catalog, () => catalog)
+    // 父目录不是组：列出它下面的组和工具名，什么都不加载
     const half = await search(controller, { namespace: 'ue' })
-    expect(half.loaded).toEqual([])
-    expect(half.addedToolNames).toEqual([])
+    expect(half.directories).toEqual([
+      expect.objectContaining({ namespace: 'ue.blueprint', tools: ['blueprint_add'] }),
+      expect.objectContaining({ namespace: 'ue.content.import', tools: ['ue_content_import'] }),
+      expect.objectContaining({ namespace: 'ue.material', tools: ['material_set'] })
+    ])
     expect(controller.getTools().map((entry) => entry.name)).toEqual(['search_tools'])
+    // 既不是组也不是父目录的，照旧未命中
+    const none = await search(controller, { namespace: 'u' })
+    expect(none.loaded).toEqual([])
+    expect(none.addedToolNames).toEqual([])
   })
 
-  it('浏览目录不跟着 query 的每页 3 组收窄', async () => {
+  it('空参数一次列出全部目录和里面的工具名，不加载', async () => {
     const catalog = Array.from({ length: 6 }, (_, i) => tool(`t_${i}`, `mcp.s${i}`))
     const controller = createToolSearch(catalog, () => catalog)
-    // query 一页 3 个组，目录一页 5 个条目 —— 逃生口不该跟着变窄
-    expect((await search(controller, {})).directories).toHaveLength(5)
+    // 真实会话里模型空参数连翻 5 页；目录一次给全，query 仍然一页 3 个组
+    const listing = await search(controller, {})
+    expect(listing.directories).toHaveLength(6)
+    expect(listing.directories?.[0]).toEqual(
+      expect.objectContaining({ namespace: 'mcp.s0', tools: ['t_0'] })
+    )
+    expect(listing.nextOffset).toBeNull()
+    expect(controller.getTools().map((entry) => entry.name)).toEqual(['search_tools'])
     expect((await search(controller, { query: '材质颜色' })).loadedGroups).toHaveLength(3)
   })
 
@@ -365,15 +359,16 @@ describe('Beta 工具搜索', () => {
       const controller = createToolSearch(catalog, () => catalog, { material_write: true })
       expect(controller.getTools().map((entry) => entry.name)).toEqual([
         'search_tools',
-        'material_write',
-        'ue_save'
+        'material_write'
       ])
     })
 
     it('改成搜索加载的就不首发了，但仍然搜得回来', async () => {
-      const catalog = [tool('ue_save', 'ue.editor'), tool('ue_undo', 'ue.editor')]
-      const controller = createToolSearch(catalog, () => catalog, { ue_save: false })
-      expect(controller.getTools().map((entry) => entry.name)).toEqual(['search_tools', 'ue_undo'])
+      const catalog = [tool('voice_report', 'host'), tool('ue_save', 'ue.editor')]
+      const controller = createToolSearch(catalog, () => catalog, { voice_report: false })
+      expect(controller.getTools().map((entry) => entry.name)).toEqual(['search_tools'])
+      await search(controller, { names: ['voice_report'] })
+      expect(controller.getTools().map((entry) => entry.name)).toContain('voice_report')
       await search(controller, { names: ['ue_save'] })
       expect(controller.getTools().map((entry) => entry.name)).toContain('ue_save')
     })
@@ -390,10 +385,24 @@ describe('Beta 工具搜索', () => {
       ])
     })
 
-    it('没写差量的照旧按内置清单走', () => {
-      const catalog = [tool('ue_save', 'ue.editor'), tool('material_write')]
+    it('没写差量的照旧按内置清单走：只有宿主交互工具常驻', () => {
+      const catalog = [tool('voice_report', 'host'), tool('ue_save', 'ue.editor')]
       const controller = createToolSearch(catalog, () => catalog)
-      expect(controller.getTools().map((entry) => entry.name)).toEqual(['search_tools', 'ue_save'])
+      expect(controller.getTools().map((entry) => entry.name)).toEqual([
+        'search_tools',
+        'voice_report'
+      ])
     })
+  })
+
+  it('query 里写了工具名：加载模式下它所在的组一定加载', async () => {
+    const levels = tool('ue_get_levels', 'ue.level', '列出子关卡')
+    const noise = Array.from({ length: 6 }, (_, i) =>
+      tool(`render_shot_${i}`, `mcp.s${i}`, '引擎场景 截图 screenshot')
+    )
+    const catalog = [levels, ...noise]
+    const controller = createToolSearch(catalog, () => catalog)
+    await search(controller, { query: 'ue_get_levels 引擎场景 截图' })
+    expect(controller.getTools()).toContain(levels)
   })
 })

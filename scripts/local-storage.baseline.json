@@ -51,10 +51,6 @@
     "category": "ui",
     "why": "缩略图显示尺寸。"
   },
-  "assetManagement.enableNetworkVault": {
-    "category": "ui",
-    "why": "是否启用网络保管库的开关。"
-  },
   "assetManagement.serverAddress": {
     "category": "ui",
     "why": "网络保管库服务端地址，是配置不是凭据。"
@@ -114,6 +110,10 @@
   "home.projectFilter": {
     "category": "ui",
     "why": "「我的项目」筛到哪个分组、哪个引擎版本。首页没有 keepAlive，切个标签就卸载，不记住的话每次回来都要重新点。"
+  },
+  "home.projectSort": {
+    "category": "ui",
+    "why": "「我的项目」按上次打开时间还是按名称排序。理由同 home.projectFilter。"
   },
   "infographic_brief_cache_v1": {
     "category": "ui",
@@ -183,12 +183,12 @@
     "category": "ui",
     "why": "打开着的标签页，属于会话状态，丢了重开即可。"
   },
-  "team-office-style": {
-    "category": "ui",
-    "why": "团队任务里像素办公室的画风（豪华像素 / 简约墨线）。"
-  },
   "unreal-agent:import-path": {
     "category": "ui",
     "why": "上次导入到项目的路径，是输入框记忆。"
+  },
+  "assetManagement.lastImportProject": {
+    "category": "ui",
+    "why": "导入到工程弹窗上次选中的工程 key，用来默认选中；丢了只是不预选。"
   }
 }

@@ -39,6 +39,7 @@ export default {
   },
   // Sidebar tool customization: pinned list and the "More" group
   sidebarTools: {
+    title: 'Sidebar',
     more: 'More',
     customize: 'Customize',
     done: 'Done',
@@ -46,10 +47,19 @@ export default {
   },
   // Sidebar "AI Chat" list: grouped by UE project, pinning, project-less chats
   chatSidebar: {
+    search: {
+      title: 'Search chats',
+      placeholder: 'Search all chats',
+      empty: 'No matching chats',
+      failed: 'Search failed',
+      hitCount: '{count} matches'
+    },
     pinned: 'Pinned',
     projects: 'Projects',
     archive: 'Archive chat',
     unarchive: 'Unarchive',
+    archivedToast: 'Archived',
+    undo: 'Undo',
     newChat: 'New chat',
     projectSessionCount: 'Chats: {count}',
     newChatInProject: 'New chat in this project',
@@ -77,7 +87,7 @@ export default {
       folder: 'Local folder',
       folderDesc: 'Pick a UE project folder on this computer',
       imported: 'Imported project',
-      importedDesc: 'Pick from projects already imported',
+      importedDesc: 'Pick from the project library',
       importedEmpty: 'No imported projects yet',
       searchPlaceholder: 'Search project name or path',
       searchEmpty: 'No matching projects',
@@ -107,7 +117,7 @@ export default {
     smartNameFailed: 'Naming failed. Type a name yourself, or check the light-task model.',
     smartNameBusy: 'Already naming this chat — try again in a moment',
     moveToProject: 'Move to project',
-    removeFromProject: 'Work outside a project',
+    removeFromProject: 'Remove from project',
     newProjectGroup: 'New project group…',
     projectNamePlaceholder: 'Enter the UE project name',
     delete: 'Delete',
@@ -126,7 +136,6 @@ export default {
   // Archived chats: the dialog in Preferences → AI; the sidebar no longer has an Archived section
   archivedChats: {
     title: 'Archived chats',
-    description: 'Archived chats stay out of the sidebar. Unarchive one to bring it back.',
     count: '{count} archived',
     empty: 'No archived chats yet',
     open: 'Open',
@@ -158,8 +167,6 @@ export default {
   },
   agentV3Debug: {
     title: 'Agent V3 Debug Console',
-    description:
-      'Drive the V3 kernel directly: send prompts, watch the event stream, try steering and approvals. A development diagnostic, not the production chat UI.',
     sessionId: 'Session ID',
     mode: 'Mode',
     modeAgent: 'Agent (can act)',
@@ -195,15 +202,26 @@ export default {
       unknownError: 'Unknown error'
     }
   },
+  capabilityIdle: {
+    title: 'Idle management',
+    auto: 'Automatically disable MCP servers after 30 idle days',
+    autoOff: 'Automatically disabled after 30 idle days',
+    off: 'Disabled',
+    kept: 'Always kept',
+    unused: 'Idle for at least 14 days',
+    last: 'Last used on {date}',
+    never: 'No recorded use since {date}',
+    restore: 'Restore',
+    unkeep: 'Stop keeping',
+    keep: 'Always keep',
+    disable: 'Disable',
+    failed: 'Idle management failed.',
+    retry: 'Retry'
+  },
   mcp: {
     client: {
-      title: 'Connect external MCP servers',
       description:
         'Connect third-party MCP services to extend the assistant. Paste configurations in Claude Desktop format.',
-      // Used by the page header. The panel no longer repeats the title, so the
-      // long description has nowhere to live.
-      shortDescription:
-        'Give the assistant third-party capabilities, or open Unreal Engine to external clients.',
       empty: 'No MCP servers configured yet.',
       configPath: 'Config file: {path}',
       // Two groups: what the box installed vs what the user added. Mixed together,
@@ -346,6 +364,11 @@ First work out why the install failed from the output above. If you can run comm
       clientConfig: 'Connection config',
       copyConfig: 'Copy config',
       copyToken: 'Copy token only',
+      installClaudeCode: 'Add to Claude Code',
+      installCodex: 'Add to Codex',
+      installedClaudeCode: 'Added to Claude Code config ({path}). Restart Claude Code to use it.',
+      installedCodex: 'Added to Codex config ({path}). Restart Codex to use it.',
+      installFailed: 'Could not write the config: {error}',
       copied: 'Copied',
       tokenMasked: 'Only the ends are shown; use “Copy token” for the full value',
       // "Reset" alone does not say what it resets, and it sits beside two copy actions.
@@ -405,13 +428,65 @@ First work out why the install failed from the output above. If you can run comm
   aiProvider: {
     title: 'Providers',
     banner: {
-      notConfigured: 'Add a provider and select a default Chat model to use AI.',
+      notConfigured: 'Add a provider and select a Main model to use AI.',
       noEncryption:
         'Keys cannot be stored securely. Provide your key through an environment variable.'
     },
     sources: {
-      title: 'Providers',
-      desc: 'Configure providers, API keys, and models.'
+      title: 'Providers'
+    },
+    mode: {
+      label: 'Configuration mode',
+      simple: 'Simple',
+      advanced: 'Advanced'
+    },
+    simple: {
+      addProvider: '+ Add provider',
+      addTitle: 'Add provider',
+      relay: 'API relay',
+      planKeyword: 'subscription',
+      searchPlaceholder: 'Search providers',
+      noMatch: 'No matching providers',
+      back: 'Back',
+      baseUrl: 'API URL',
+      apiKey: 'API key',
+      getKey: 'Get an API key',
+      modelId: 'Model ID',
+      needModelId: 'Could not get the model list. Enter a model ID.',
+      connect: 'Connect',
+      connecting: 'Connecting…',
+      login: 'Sign in',
+      loggingIn: 'Waiting for browser sign-in…',
+      cancel: 'Cancel',
+      baseUrlInvalid: 'The API URL is not valid.',
+      groups: {
+        chat: 'Chat',
+        image: 'Image',
+        embedding: 'Embedding',
+        other: 'Other'
+      },
+      status: {
+        ok: 'Available',
+        notools: 'No tool support',
+        fail: 'Unavailable'
+      },
+      checking: 'Checking {model}…',
+      noTools: '{model} does not support tools and cannot be the main model.',
+      unusable: '{model} is unavailable.',
+      optionNoTools: ' (no tool support)',
+      optionFail: ' (unavailable)',
+      searchModels: 'Search models',
+      changeKey: 'Change',
+      newKey: 'New API key',
+      keyStillOld: ' The previous key is still in use.',
+      keyUpdated: 'API key updated.',
+      delete: 'Delete',
+      deleteTitle: 'Delete "{name}"?',
+      deleteRoles: '{roles} will be unset.',
+      loggedIn: 'Signed in',
+      otherRoles: 'Other uses',
+      advancedLink: 'Advanced configuration',
+      sameAsMain: 'Same as main model'
     },
     list: {
       modelCount: '{count} models',
@@ -477,6 +552,18 @@ First work out why the install failed from the output above. If you can run comm
         custom: 'Custom'
       },
       ladderReset: 'Reset all to built-in',
+      thinkingFormat: 'Thinking request format',
+      thinkingFormats: {
+        auto: 'Auto',
+        adaptive: 'Adaptive (adaptive)',
+        budget: 'Thinking budget (budget_tokens)'
+      },
+      teamPreference: 'Use for team members',
+      teamPreferences: {
+        prefer: 'Preferred',
+        normal: 'Normal',
+        avoid: 'Never'
+      },
       limits: 'Context and output limits',
       contextWindow: 'Context window (Tokens)',
       maxOutputTokens: 'Maximum output (Tokens)',
@@ -515,7 +602,8 @@ First work out why the install failed from the output above. If you can run comm
         stt: 'Speech to text',
         realtime: 'Realtime voice',
         search: 'Web search',
-        judge: 'Structured judgement'
+        judge: 'Structured judgement',
+        rerank: 'Rerank'
       },
       model3dApi: '3D API',
       model3dApis: {
@@ -595,6 +683,13 @@ First work out why the install failed from the output above. If you can run comm
       baseUrlRequired: 'Please enter a Base URL first',
       modelRequired: 'Add at least one model before testing'
     },
+    link: {
+      title: 'Add UEBox providers',
+      add: 'Add',
+      models: '{count} models',
+      update: 'Exists, key will be updated',
+      added: 'Added'
+    },
     messages: {
       saved: 'Saved',
       saveFailed: 'Save failed',
@@ -672,7 +767,6 @@ First work out why the install failed from the output above. If you can run comm
     },
     roles: {
       title: 'Default models',
-      desc: 'Assign models by purpose.',
       unset: 'Not set',
       moreLabel: 'Show details',
       chat: 'Main model',
@@ -689,7 +783,7 @@ First work out why the install failed from the output above. If you can run comm
       visionMissing: 'Image requests will fail',
       summary: 'Quick tasks',
       summaryDesc:
-        'For summaries, titles, and intent classification. Uses the main model if unconfigured.',
+        "For summaries, titles, and intent classification. Uses the current chat's model or the main model if unconfigured.",
       embedding: 'Embedding',
       embeddingDesc: 'Index knowledge base content for the assistant to search.',
       embeddingMore:
@@ -747,7 +841,10 @@ First work out why the install failed from the output above. If you can run comm
       judgeDesc:
         'Optional. A fast decision model the agent uses to sharpen its own guardrails. Leave it unset and nothing changes.',
       judgeMore:
-        'Unlike every other role here, leaving this empty breaks nothing: each place that uses it keeps its existing deterministic rule and only upgrades when a judge is bound. The model returns typed answers with calibrated probabilities (~100ms, input billed at $0.042/M, output free) instead of text — TypeSafe Jev is the built-in option. It is a cloud service, so it is off by default.'
+        'Unlike every other role here, leaving this empty breaks nothing: each place that uses it keeps its existing deterministic rule and only upgrades when a judge is bound. The model returns typed answers with calibrated probabilities (~100ms, input billed at $0.042/M, output free) instead of text — TypeSafe Jev is the built-in option. It is a cloud service, so it is off by default.',
+      rerank: 'Rerank',
+      rerankDesc:
+        'Optional. Reorders knowledge base search results by relevance. Unset keeps the original order.'
     },
     unsaved: {
       title: 'Unsaved changes',
@@ -790,6 +887,7 @@ First work out why the install failed from the output above. If you can run comm
         video: 'Video generation',
         search: 'Web search',
         judge: 'Structured judgement',
+        rerank: 'Rerank',
         gateway: 'Self-hosted Gateway',
         cn: 'China Providers',
         cloud: 'International Providers'
@@ -930,11 +1028,13 @@ First work out why the install failed from the output above. If you can run comm
   },
   tabs: {
     close: 'Close',
+    closeTab: 'Close tab',
     closeOther: 'Close Others',
     closeRight: 'Close to the Right',
     copy: 'Duplicate',
     pin: 'Pin',
     unpin: 'Unpin',
+    pinned: 'Pinned',
     newChat: 'New chat',
     openInNewWindow: 'Open in New Window'
   },
@@ -1040,7 +1140,6 @@ First work out why the install failed from the output above. If you can run comm
       details: 'Details',
       path: 'Path',
       selectPrompt: 'Select a file or folder',
-      selectPromptDesc: 'View details, tags and notes',
       file: 'File',
       fileSuffix: ' File',
       selectPreview: 'Select Preview',
@@ -1114,7 +1213,7 @@ First work out why the install failed from the output above. If you can run comm
       assetTypeOther: 'Other'
     },
     vault: {
-      default: 'Default Vault',
+      default: 'Default Asset Library',
       unnamed: 'Unnamed Vault',
       untitled: 'Unnamed Vault',
       create: 'Create Asset Library',
@@ -1183,6 +1282,7 @@ First work out why the install failed from the output above. If you can run comm
       listenerFailed: 'Failed to register import progress listener',
       overwriteConfirm: 'File Exists',
       overwriteMessage: 'File "{fileName}" already exists, overwrite?',
+      overwrite: 'Overwrite',
       overwriteAll: 'Overwrite All',
       skipAll: 'Skip All',
       errorTitle: 'Asset Import Error',
@@ -1267,6 +1367,11 @@ First work out why the install failed from the output above. If you can run comm
       empty: 'No Assets',
       selectFolder: 'Please select a folder first',
       addAsset: 'Add Assets',
+      emptyFiltered: 'No assets match the current filters',
+      emptyTrash: 'Recently Deleted is empty',
+      emptyFavorites: 'No favorite assets',
+      clearFilters: 'Clear filters',
+      rootFolder: 'All',
       folders: 'Folders',
       files: 'Files',
       importTask: 'Import Task',
@@ -1356,6 +1461,7 @@ First work out why the install failed from the output above. If you can run comm
       cancelBtn: 'Cancel',
       mainTitle: 'Manage<br />Asset Tags.',
       mainTitle2: 'Manage Tags',
+      addToAssets: 'Add tags to {count} assets',
       createNew: 'Create new...',
       mainSubtitle: 'Organize your asset library with tags for better efficiency',
       tagCatAsset: 'Auto-detected asset types',
@@ -1787,6 +1893,8 @@ First work out why the install failed from the output above. If you can run comm
         default: 'Default',
         start: 'Launch',
         more: 'More',
+        add: 'Add engine',
+        retry: 'Retry',
         setDefault: 'Set as Default',
         unsetDefault: 'Unset Default',
         openRoot: 'Install Directory',
@@ -1795,15 +1903,14 @@ First work out why the install failed from the output above. If you can run comm
         // The engine list can be empty on first run — it used to render nothing,
         // leaving a new user unable to tell "none found" from "broken"
         emptyTitle: 'No Unreal Engine installation found',
-        emptyDesc: 'Drop an engine folder here, or use the + button above to add one.',
+        emptyDesc: 'Drop an engine folder here.',
         // A failed scan and a genuinely empty machine are different things;
         // only the latter earns the line above. scanFailed is the toast for an
         // explicit refresh; the two below stay on screen when the list is empty
         scanFailed: 'Engine scan failed, so this list may be incomplete.',
         staleList: 'List may be stale',
         scanFailedTitle: 'Could not read the engine list',
-        scanFailedDesc:
-          'This does not mean you have no engines — the scan just did not come back. Hit refresh to retry.',
+        scanFailedDesc: 'This does not mean you have no engines. Only this scan failed.',
         dropTitle: 'Drop to add custom engine',
         dropDesc: 'Drop engine root directory (containing Engine/Binaries/Win64/UnrealEditor.exe)',
         addSuccess: 'Added {count} custom engine(s)',
@@ -1838,8 +1945,8 @@ First work out why the install failed from the output above. If you can run comm
         emptyDesc: 'Drag .uproject files or project directories here to import',
         // No match is not the same as nothing imported — only the latter needs import advice
         loadFailedTitle: 'Could not read your project list',
-        loadFailedDesc:
-          'This does not mean you have no projects — the read just did not come back. Refresh to retry.',
+        loadFailedDesc: 'This does not mean you have no projects. Only this read failed.',
+        retry: 'Retry',
         noSearchResults: 'No projects match "{keyword}"',
         noSearchResultsDesc: 'Clear the search box above to see all your projects.',
         import: 'Import Project',
@@ -1848,6 +1955,8 @@ First work out why the install failed from the output above. If you can run comm
         importExisting: 'Import existing project',
         refresh: 'Refresh',
         open: 'Open Project',
+        openAction: 'Open',
+        connected: 'Connected',
         openFolder: 'Open Folder',
         rename: 'Rename',
         remove: 'Remove',
@@ -1863,15 +1972,17 @@ First work out why the install failed from the output above. If you can run comm
         multiProjectConfirmContent: 'This directory contains {count} projects. Import all of them?',
         bulkImportSuccess: 'Import successful, {count} projects',
         importError: 'Import error',
-        dropHint: 'Drop to import assets',
-        dropHintDesc: 'Supports folder and file drag-and-drop import',
+        dropHint: 'Drop to import projects',
         invalidDrop: 'No UE project found. Drop a project folder or .uproject file.',
         searchPlaceholder: 'Search my projects',
         engineFilter: 'Filter by engine version',
         allEngineVersions: 'All versions',
+        sortByRecent: 'Sort by last opened',
+        sortByName: 'Sort by name',
         unknownEngineVersion: 'Unknown version',
         noVersionResults: 'No "{version}" projects',
-        noVersionResultsDesc: 'Pick another version, or choose "All versions" to see the rest.',
+        noVersionResultsInGroup: 'No {version} projects in "{group}"',
+        clearFilters: 'Clear filters',
         opening: 'Opening project...',
         unnamedCollection: 'Unnamed group',
         unnamedProject: 'Unnamed Project',
@@ -1879,6 +1990,7 @@ First work out why the install failed from the output above. If you can run comm
           open: 'Open Project',
           rename: 'Rename',
           openLocation: 'Open Location',
+          newChat: 'New chat in this project',
           openSln: 'Open VS Solution',
           changeCover: 'Custom Cover',
           restoreAutoCover: 'Restore Automatic Cover',
@@ -2508,7 +2620,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     },
     // A message typed mid-run, shown where it happened on the timeline
     steer: {
-      pending: 'Queued',
+      pending: 'Not delivered yet',
       applied: 'Sent',
       notApplied: 'Not sent',
       cancel: 'Take back to edit',
@@ -2526,7 +2638,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       back: 'Back',
       step: '{current} / {total}',
       decline: 'Let AI decide',
-      declineHint: 'Skip this question and let the AI choose the most suitable option',
       multi: 'Pick any',
       cancel: 'Dismiss for now',
       answered: 'Answered',
@@ -2551,7 +2662,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       hint: 'Tokens actually sent to and returned by the model, as billed by the provider'
     },
     welcome: {
-      greetingPrompt: '{greeting}, how can I help you?'
+      greetingPrompt: '{greeting}'
     },
     suggestions: {
       blueprintDebug: {
@@ -2623,13 +2734,20 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       onlyEditUserMessage: 'Can only edit user message',
       stopBeforeResendFailed: 'The previous run has not stopped yet — try resending in a moment',
       userMessageNotFound: 'Cannot find corresponding user message',
-      clearConfirmTitle: 'Clear this chat?',
-      clearConfirmContent: 'This cannot be undone. Clear all messages in this chat?',
+      replyCompletedAt: 'Reply ended at {time}',
       replyInterrupted: 'Reply interrupted',
       newMessage: 'New Message',
       emptyMessage: 'Message content cannot be empty',
       editMessage: 'Edit Message',
       editMessagePlaceholder: 'Modify message content and send...',
+      regenerate: 'Regenerate',
+      copy: 'Copy',
+      scrollToBottom: 'Scroll to bottom',
+      discardLaterTurns: '{count} later turn(s) will be deleted.',
+      discardContinue: 'Continue',
+      discardAndRegenerate: 'Delete and regenerate',
+      discardAndResend: 'Delete and resend',
+      discardCancel: 'Cancel',
       我的资产库有多少的资产: 'How many assets are in my asset library'
     },
     branch: {
@@ -2651,9 +2769,9 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
      * question is for understanding what is *going on* and leaves nothing behind.
      */
     sideQuestion: {
-      open: 'Ask a side question (with context)',
+      open: 'Side question',
       noContext: 'This chat has no context to hand over yet',
-      failed: 'Could not open the side question'
+      failed: "Couldn't open side question"
     },
     search: {
       notImplemented: 'Web search function not implemented yet'
@@ -2667,9 +2785,61 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       jumpFailed: 'Failed to jump to folder',
       manualJump: 'Jump failed, please manually navigate to Asset Management page'
     },
-    export: {
-      user: 'User',
-      assistant: 'Assistant'
+    pmDesk: {
+      title: 'Awaiting your confirmation',
+      brief: 'Requirements sheet',
+      version: 'v{version}',
+      move: 'Change location',
+      pickFolder: 'Choose where to create the project',
+      changes: 'Changes',
+      signoff: 'Needs your confirmation',
+      recommended: 'Recommended',
+      criteria: '{n} acceptance criteria',
+      criteriaEdited: '{n} acceptance criteria ({edits} edited)',
+      edit: 'Edit',
+      affects: 'Affects stage {stages}',
+      recommendedOption: '{option} (recommended)',
+      start: 'Start',
+      confirmVersion: 'Confirm v{version}',
+      stage: 'Stage {index} · {title}',
+      delivery: 'Delivery',
+      done: 'Done',
+      howToCheck: 'How to check',
+      evidence: 'Results',
+      checklist: 'Against the sheet',
+      knownIssues: 'Known issues',
+      stageDecisions: 'Decisions in this stage',
+      waiting: 'Later stages continue after you confirm',
+      confirm: 'Confirm',
+      seen: 'Looks good',
+      feedback: 'Give feedback',
+      signOff: 'Sign off',
+      rework: 'Request rework',
+      failed: 'Action failed',
+      message: {
+        start: 'Start.',
+        confirmVersion: 'Requirements sheet v{version}: confirmed.',
+        answer: '"{question}": {answer}',
+        project: 'Create the project at {path}',
+        criteria: 'Use my edited acceptance criteria:',
+        edit: 'Change the requirements sheet: ',
+        confirmStage: 'Stage {index} results: confirmed, continue with the next stages.',
+        seenStage: 'Stage {index} results: reviewed, no issues.',
+        signOff: 'Delivery: accepted and signed off.',
+        rework: 'The delivery needs rework: ',
+        feedback: 'Feedback on stage {index} results: '
+      }
+    },
+    pmBrief: {
+      title: 'Requirements sheet',
+      criteria: 'Acceptance criteria',
+      choices: 'Your choices',
+      outOfScope: 'Out of scope',
+      protected: 'Do not touch',
+      stages: 'Stages',
+      sources: 'Sources',
+      add: 'Add',
+      remove: 'Remove'
     },
     teamBoard: {
       external: {
@@ -2692,11 +2862,11 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
           planning: 'Planning',
           working: 'In progress',
           done: 'Round complete',
+          client: 'Waiting for you',
           idle: 'Standing by'
         },
         alertStopped: '{n} stopped',
         alertBlocked: '{n} blocked',
-        workingCount: '{n} working',
         roundCount: '{done}/{total} delivered',
         state: {
           writing: 'Writing',
@@ -2707,7 +2877,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         writing: 'Writing',
         stopped: 'Stopped',
         lost: 'Not delivered',
-        stoppedJob: '"{title}" stopped: {reason}',
         stopsLine: '{n} stopped · {who}',
         stopsLineReason: '{n} stopped · {who} · Reason: {reason}',
         stopReason: 'Why it stopped: {reason}',
@@ -2722,14 +2891,12 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         job: 'Current task',
         reports: 'Deliverables',
         thread: 'Messages',
-        threadCount: 'Messages ({n})',
         noThread: 'No messages yet',
         more: '{n} more',
         less: 'Show less',
         open: 'Show',
         tasksOf: 'On the task board',
         board: 'Task board',
-        boardCount: 'Task board ({n})',
         log: 'Log',
         logAll: 'Show all',
         mailTo: '{from} → {to}',
@@ -2753,12 +2920,10 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         'Marked by the teammate, not checked by Unreal Box — the acceptance verdict is what counts',
       objective: 'Goal',
       latestRequest: 'Latest request: ',
-      latestRequestLabel: 'Latest request',
       noTasks: 'The task board is empty',
       evidence: 'Evidence: ',
       readOnlyHint: 'Read-only: inspects the project without changing it',
       steps: 'Recent steps',
-      stepTimes: '{n} times',
       noSteps: 'No activity yet',
       doneFold: '{n} completed',
       updatedAgo: 'Updated {ago}',
@@ -2831,6 +2996,12 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         checkupNoTools:
           'The model did not call a tool after two requests and cannot be used as a teammate'
       },
+      thinking: {
+        label: 'Thinking: {level}',
+        follow: 'same as team',
+        change: "Click to change the thinking level. Applies from this teammate's next task",
+        changeFailed: "Couldn't change the thinking level. Try again later"
+      },
       dismiss: {
         action: 'Dismiss',
         title: 'Dismiss {name}',
@@ -2862,8 +3033,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       office: {
         aria: 'Team office: {summary}',
         noTasksFor: 'No tasks assigned to {name}',
-        styleHint: 'Switch art style',
-        style: { v1: 'Minimal', v2: 'Pixel' },
         status: {
           think: 'Thinking',
           wait: 'Waiting for a reply',
@@ -2911,6 +3080,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       cancelGoalFailed: 'Could not cancel the goal',
       teamMode: 'Team',
       exitTeamMode: 'Exit team mode',
+      pmMode: 'Project manager',
+      exitPmMode: 'Exit project manager mode',
       modelGen: 'Model Gen',
       preset: 'Preset',
       presetQuick: 'Quick',
@@ -2926,7 +3097,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       placeholder3D: 'Enter 3D model description or upload up to 5 images',
       placeholderImage: 'Enter image description or upload up to 5 images',
       placeholderAgent: 'Send message or instruction to AI...',
-      placeholderSteer: 'Running — type to steer it (press Enter)...',
+      placeholderSteer: 'Messages are inserted into the current task',
+      placeholderQueue: 'Messages are sent after this turn',
       placeholderImageChat: 'Chat with AI using images',
       placeholderDefault: 'Send a message to AI...',
       maxImagesWarning: 'Max 5 images allowed',
@@ -2938,15 +3110,11 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       agentMode: 'Agent'
     },
     topNav: {
-      agentMode: 'Agent Mode',
-      clearChat: 'Clear chat',
-      exportImage: 'Export Image',
-      exportImageEmpty: 'This chat has no content to export',
-      exportImagePreparing: 'Exporting chat as image…',
-      exportImageSuccess: 'Chat image exported',
-      exportImageFailed: 'Failed to export chat image. Please try again.',
-      exportJSON: 'Export JSON',
-      exportMarkdown: 'Export Markdown'
+      more: 'More',
+      context: 'Context',
+      compact: 'Compact context',
+      compacting: 'Compacting…',
+      agentMode: 'Agent Mode'
     },
     quickLogin: {
       login: 'Quick Login',
@@ -3015,6 +3183,9 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         team_hire: 'Add teammate',
         team_dismiss: 'Dismiss teammate',
         team_snapshot: 'Save project snapshot',
+        pm_brief: 'Requirements sheet',
+        pm_report: 'Submit stage results',
+        pm_ask: 'Ask the client to decide',
         ue_list: 'List items',
         ue_project_asset_ranking: 'Rank assets by size',
         ue_find_heavy_assets: 'Find heavy assets',
@@ -3165,11 +3336,15 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       // into the input box
       sessionBusy:
         'This chat still has a run in progress. Wait for it to finish, or just type what you want changed.',
+      modelNotConfigured:
+        'No AI model is available. Add a provider and choose a default model in Preferences → Models.',
       resume: 'Try again',
       resumeProgress: 'Resuming from where it stopped…',
       resumeFailed: "Couldn't resume: {reason}",
       autoResume:
         'Lost the connection to the model. Picking up again in {seconds}s (attempt {attempt}/{max}). Finished steps will not be redone.',
+      thinkingDowngraded: '{model} rejected the {from} thinking level. Using {to} instead.',
+      thinkingDisabled: '{model} rejected the {from} thinking level. Thinking is now off.',
       modelRetry:
         'The model gateway is not responding ({model}: {reason}). Resent automatically, still waiting. If this keeps up, stop and switch to another model or provider.',
       autoResumePersistent:
@@ -3188,6 +3363,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       providerAuthFailedTitle: 'API key invalid or expired',
       providerAuthFailedDesc:
         'Check the API key for this provider under Settings → Models — it may be mistyped or expired.',
+      openModelSettings: 'Open model settings',
       // Rate limit related
       rateLimitExceeded: 'Too many requests, please try again later',
       rateLimitTitle: 'Rate Limit Exceeded',
@@ -3223,7 +3399,13 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       stop: 'Stop loading',
 
       address: 'Page address',
-      addressPlaceholder: 'Enter a URL',
+      addressPlaceholder: 'Search or enter address',
+      resetZoom: 'Reset to default size',
+      closeBrowser: 'Close browser',
+      find: 'Find in page',
+      findPrevious: 'Previous',
+      findNext: 'Next',
+      findClose: 'Close find bar',
       navigationFailed: 'Could not open this address. Check the URL or connection and try again.',
       actionFailed: 'That didn’t work. Please try again.',
       busy: 'The assistant is using the browser. Try again when this step finishes.',
@@ -3242,6 +3424,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       reject: 'Reject',
       allowForChat: 'Allow for this chat',
       allowForever: 'Always allow',
+      goToChat: 'Go to chat',
       allowForeverHint:
         'Stops asking for this operation in every chat. You can remove it in Settings → AI Assistant.',
       whatIsThis: 'What is this?',
@@ -3252,7 +3435,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       types: {
         browserAction: 'Browse Web',
         destructive: 'Cannot be undone',
-        mutating: 'Modifies the project'
+        mutating: 'Modifies the project',
+        computer: 'Control computer'
       },
       // Falls back to the raw tool name when no copy exists for it
       destructive: 'About to run an irreversible operation: {action}',
@@ -3264,6 +3448,10 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         input: 'About to type the content below into "{label}"',
         interactUnknown: 'About to interact with the current page',
         generic: 'About to run a web action: {tool}'
+      },
+      computer: {
+        app: 'Allow control of "{label}"?',
+        sendTo: 'Control text and screenshots are sent to: {recipient}'
       },
       rejected: 'User rejected this operation',
       timeout: 'Confirmation timeout, operation cancelled'
@@ -3382,9 +3570,16 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       asset: 'Asset Library',
       plugin: 'Plugins',
       cli: 'Command line',
+      remote: 'Remote access',
       objectStorage: 'Object storage',
       namingRules: 'Naming Rules',
       about: 'About'
+    },
+    menuSearchNoMatch: 'No matching settings',
+    menuGroup: {
+      app: 'App',
+      ai: 'AI',
+      workspace: 'Projects & Assets'
     },
     // AI Settings
     models: {
@@ -3392,7 +3587,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     },
     team: {
       title: 'Team',
-      description: 'Check results and task history of each model in team mode',
       empty: 'After you use /team, check results and task history for each model appear here.',
       note: 'Only models that were checked or took on tasks are listed. Reopened means a task you reopened on the task board.',
       col: {
@@ -3465,11 +3659,23 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       browserAllowLocalNetwork: 'Allow browser access to local network',
       browserAllowLocalNetworkDesc:
         'Lets the Agent browser open this computer and local network addresses (such as localhost or 192.168.x.x), for example a local dev server. Links on web pages can reach these addresses too.',
+      computerUse: 'Allow computer use',
+      computerUseDesc: 'Let the AI see and operate windows of other programs on this computer.',
       alwaysAllowedTools: 'Always allowed operations',
       alwaysAllowedToolsDesc:
         'These operations no longer ask for confirmation in any chat. Read-only chats are not affected.',
       alwaysAllowedRemove: 'Remove',
       alwaysAllowedRemoveLabel: 'Stop always allowing "{name}"',
+      hooks: {
+        title: 'Hooks',
+        openPersonal: 'Open personal config',
+        openFailed: 'Could not open: {error}',
+        projects: 'Projects',
+        trusted: 'Trusted',
+        denied: 'Not trusted',
+        forget: 'Reset',
+        forgetLabel: 'Reset the choice for "{name}"'
+      },
       goalMaxRounds: 'Goal mode round limit',
       goalMaxRoundsDesc:
         'With /goal, a failed review sends the work back for another round. After this many rounds it stops and hands back to you. Each round adds a review that may compile Blueprints or run PIE. Applies from your next message. 1–50.',
@@ -3506,7 +3712,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     // Personalization: the standing description you wrote about yourself
     personalization: {
       title: 'Personalization',
-      description: 'Work background and communication preferences.',
       // Standing instructions
       instructionsTitle: 'Instructions for the assistant',
       instructionsDesc: 'Persistent preferences applied to all chats.',
@@ -3519,7 +3724,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     // Skills: what the assistant knows how to do, and what it taught itself
     tools: {
       title: 'Tools',
-      description: 'Which tools the assistant has, and how they reach the model.',
       toolSearchTitle: 'How tools reach the model',
       toolSearchBeta: 'Tool Search (Beta)',
       toolSearchOn: 'On demand: skills and search fetch tools when they are needed.',
@@ -3531,9 +3735,13 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         '{on} of {total} on, about {tokens} tokens per chat. Tools that are off are not given to the model.',
       listNoteSearch:
         '{on} of {total} resident, about {tokens} tokens per chat; the rest load when needed.',
+      listNoteFullNoCost: '{on} of {total} on. Tools that are off are not given to the model.',
+      listNoteSearchNoCost: '{on} of {total} resident; the rest load when needed.',
       lockedHint:
         'Irreversible tools cannot be turned off — what holds them back is the per-step approval, not this list.',
       lockedToggleLabel: '{name}: irreversible tools cannot be turned off',
+      alwaysOnHint: 'Basic tools are always provided.',
+      alwaysOnToggleLabel: '{name}: basic tools cannot be turned off',
       categoryToggleLabel: '{name}: {on} of {total} on',
       toggleLabel: 'Toggle {name}',
       searchPlaceholder: 'Search tool names or descriptions',
@@ -3576,7 +3784,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       learningAutoHint: 'Save both automatically and notify afterwards.',
       // The list
       listTitle: 'Skills',
-      listNote: 'View, edit, or enable skills. Enablement changes apply to the next task.',
       searchPlaceholder: 'Search names and descriptions',
       openFolder: 'Open skills folder',
       loading: 'Loading…',
@@ -3659,8 +3866,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     // 经验库：做事时踩过又绕过去的坑（见 ProfileExperience.vue）
     experience: {
       title: 'Lessons learned',
-      description:
-        'Pitfalls hit and worked around during real work. Shown again when the same error comes back; ones that do not help retire on their own.',
       listTitle: 'All lessons',
       offNote: 'Auto-remember is off on the Skills page: existing lessons are kept but not shown.',
       undo: 'Undo last review',
@@ -3714,7 +3919,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     // Usage, computed from the chat history already on disk
     usage: {
       title: 'Usage',
-      description: 'AI usage and change statistics.',
       overviewTitle: 'Overview',
       chartTitle: 'By day',
       range: {
@@ -3740,8 +3944,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       cacheReadHint: 'Usually an order of magnitude cheaper',
       cacheHitRate: 'Cache hit rate',
       cacheHitRateHint: 'Hits are not billed at full price',
-      uncachedMetricNote:
-        'Tokens here exclude cache reads — they cost an order of magnitude less, and including them would make this chart show cache activity instead of spending.',
       toolsPerTurn: '{count} per turn',
       barTooltip:
         '{date}: {tokens} Tokens (plus {cached} from cache) · {turns} turns · {changes} changes',
@@ -3749,15 +3951,11 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       heatmapActive: 'Used on {count} days this year',
       heatmapLess: 'Less',
       heatmapMore: 'More',
-      heatmapNote:
-        'Each square is one day; darker colors indicate higher values for the selected metric.',
       breakdownTitle: 'Breakdown',
       input: 'Fresh input',
       output: 'Output',
       cacheRead: 'Cache read',
       cacheWrite: 'Cache write',
-      breakdownNote:
-        '{total} Tokens across all four. They are not priced alike: cache reads are the cheapest, cache writes cost slightly more than fresh input. Pricing depends on your provider.',
       changesTitle: 'Completed changes',
       changesApplied: 'Completed operations',
       changesAppliedHint: 'Operations that successfully changed the project',
@@ -3765,8 +3963,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       changesTargetsHint: 'Each asset is counted once, even if changed multiple times',
       changesPerTurn: 'Per turn',
       changesPerTurnHint: 'Average completed changes per turn',
-      changesNote:
-        'Counts successful changes only. Script changes count as operations, but not as affected assets.',
       changesFailedNote: 'Another {count} changes failed. See operation records for details.',
       changesEmpty: 'No changes recorded for this period.',
       toolsTitle: 'Operation records',
@@ -3774,7 +3970,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       colCalls: 'Calls',
       colFailed: 'Failed',
       colMedian: 'Median time',
-      toolsNote: 'Duration includes time spent waiting for your approval.',
       skillsTitle: 'Skills used',
       skillSource: {
         builtin: 'Built-in',
@@ -3792,7 +3987,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     // Notebook Settings
     notebook: {
       title: 'Knowledge Base',
-      description: 'Manage image recognition for web pages and search indexes.',
       settingsTitle: 'Web imports',
       autoTrain: 'Automatically index notes',
       autoTrainDesc:
@@ -3860,11 +4054,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         enableFailed: 'Could not enable: {error}',
         disableConfirm:
           'Turning this off deletes the index. Enabling it again requires rebuilding. Continue?'
-      },
-      advanced: 'Advanced',
-      enableNetworkVault: 'Enable LAN Collaboration Vault',
-      enableNetworkVaultDesc:
-        'When enabled, the network vault option appears when creating a vault.'
+      }
     },
 
     voice: {
@@ -4000,9 +4190,59 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       removedPartly: 'Deleted {removed}; {failed} could not be deleted',
       removeFailed: 'Delete failed'
     },
+    remote: {
+      enable: 'Allow phone access',
+      scan: 'Scan with Rebox',
+      scope: 'Phone permission',
+      routeLan: 'Local network',
+      routeRelay: 'Internet',
+      relayNext: {
+        connect: 'Connect Box Plan',
+        purchase: 'Buy a plan',
+        enable: 'Turn on'
+      },
+      copyLink: 'Copy link',
+      getApp: 'Get Rebox',
+      paired: 'Connected {name}',
+      noNetwork: 'No network available',
+      advanced: 'Advanced',
+      port: 'Port',
+      portInUse: 'Port {port} is in use. Choose another port',
+      portDenied: 'Port {port} is not available. Choose another port',
+      failed: 'Action failed: {error}',
+      scopeRead: 'View only',
+      scopeOperate: 'Full control',
+      copied: 'Copied',
+      copyFailed: 'Copy failed',
+      devices: 'Paired devices',
+      noDevices: 'No paired devices',
+      lastSeen: 'Last used: {time}',
+      revoke: 'Remove',
+      relayEnable: 'Connect through relay',
+      relayUrl: 'Self-hosted relay address',
+      relaySecret: 'Self-hosted relay secret',
+      save: 'Save',
+      relayStatus: {
+        off: 'Off',
+        noPlan: 'Connect a Box Plan account first',
+        noSecret: 'Enter the self-hosted relay secret',
+        connecting: 'Connecting to relay',
+        online: 'Connected to relay',
+        offline: 'Relay disconnected. Reconnecting',
+        unauthorized: 'The relay rejected the key. Check that Box Plan is active',
+        conflict: 'This host ID is used by another account',
+        hostLimit: 'This account has reached its limit of computers connected to the relay',
+        quota: 'Relay traffic for this month is used up. LAN still works'
+      },
+      relayPlan: '{tier} · {used} / {limit} this month',
+      tier: {
+        free: 'Free',
+        plan: 'Subscribed'
+      },
+      upgrade: 'Upgrade'
+    },
     cli: {
       title: 'Command line',
-      description: 'Drive Unreal Engine from a terminal — for external agents and scripts',
       intro: 'Open the target project before using engine commands. Help: uebox --help',
       loading: 'Checking…',
       unavailable: 'Command-line tool not found. Please reinstall the app.',
@@ -4034,7 +4274,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     },
     plugin: {
       title: 'Plugins',
-      description: 'Unreal Engine connection plugin.',
       // Bridge status. This page showed no status at all, yet the AI points
       // users here when it cannot reach the engine — they arrive and still
       // cannot find out whether anything is connected
@@ -4042,14 +4281,15 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       bridgeState: 'Engine bridge',
       bridgeOn: 'Running',
       bridgeOff: 'Not running',
-      bridgeListening: 'Listening on port {port} for the engine to connect.',
+      bridgeListening: 'Waiting for Unreal Engine to connect.',
+      bridgePort: 'Port {port}',
       bridgeOffline: 'The bridge is not running, so Unreal Engine cannot connect.',
       // Used until the status is actually known — never report a failure you have not confirmed
       bridgeChecking: 'Checking',
       bridgeUnknown: 'Reading bridge status…',
       connectedProjects: 'Connected projects',
       connectedProjectsDesc:
-        'The plugin connects automatically and retries every 5 seconds after a disconnect; no manual connection is needed. If a project is open but this stays at 0, the plugin is most likely not installed in that project.',
+        'If an open project does not connect, the plugin is usually not installed in it.',
       injectionBehavior: 'Installation',
       resources: 'Resources',
       autoEnableUnrealAgentLink: 'Automatically install the connection plugin',
@@ -4191,7 +4431,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     // Naming rules settings
     namingRules: {
       title: 'Naming Rules',
-      description: 'Set consistent asset names, type recognition, and target folders.',
       save: 'Save',
       reset: 'Reset',
       reload: 'Reload',
@@ -4600,9 +4839,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       },
       researchComplete: 'Research complete! Notes added to notebook',
       researchFailed: 'Deep research failed',
-      // Empty state
-      emptyTitle: 'Studio - Outputs will be saved here',
-      emptyDesc: 'After adding sources, click to add infographics, mind maps, quizzes and more!',
       // Menu actions
       rename: 'Rename',
       renameSuccess: 'Renamed successfully',
@@ -4653,10 +4889,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     // Add source modal
     addSource: {
       title: 'Add Source',
-      description:
-        'After adding sources, UnrealBox can answer based on the information that matters most to you.',
-      examples:
-        '(Examples: marketing plans, course readings, research notes, meeting transcripts, sales documents, etc.)',
+      urlLabel: 'URL',
+      wechatLabel: 'WeChat article URL',
       /*
        * Copy for pulling things out of a UE project into the notebook.
        *
@@ -4710,9 +4944,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         title: 'Upload Source',
         dragHint: 'Drag and drop or',
         selectFile: 'select files',
-        suffix: ' to upload',
-        supportedTypes:
-          'Supported file types: PDF, Word (doc, docx), Excel (xlsx, xls), csv, txt, Markdown, Images (jpg, jpeg, png, gif, bmp, webp, ico, tif, tiff, heic, heif, jp2), Videos (mp4, avi, mov, mkv, wmv, flv, webm, m4v, 3gp), Audio (mp3, wav, flac, ogg, m4a, aac, wma, opus, aiff, ape)'
+        suffix: ' to upload'
       },
       ue: {
         title: 'UE Project',
@@ -4743,8 +4975,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         youtubeLabel: 'YouTube URL',
         youtubeHint: 'Enter YouTube video link',
         bilibiliLabel: 'Bilibili URL',
-        bilibiliHint:
-          'Enter Bilibili video link for automatic content analysis (experimental third-party feature, availability not guaranteed)',
         wechatLabel: 'WeChat Article Link',
         wechatHint: 'Enter WeChat article link to automatically extract and convert to Markdown'
       },
@@ -4790,6 +5020,10 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
   },
   // Note Editor
   noteEditor: {
+    markdownPaste: {
+      detected: 'Pasted content is Markdown',
+      convert: 'Convert'
+    },
     saveFailedAlert:
       'This section could not be saved. Check that the vault is still available and not locked by another program, then retry.',
     retrySave: 'Retry save',
@@ -4913,6 +5147,9 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
   },
   externalTeams: {
     title: 'External Teams',
+    driven: 'Externally driven chat',
+    unavailable: 'The board for this external chat is currently unavailable',
+    retry: 'Retry',
     intro:
       'Teams where Claude Code is the brain and Unreal Box is the studio. The thinking runs on Claude Code; Unreal Box keeps the board, mail, snapshots and acceptance record.',
     empty: 'No external teams yet',
@@ -4932,8 +5169,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
   },
   serverManagement: {
     header: {
-      title: 'Asset Node Management',
-      subtitle: 'Manage standalone node connections, vaults, and platform authorization'
+      title: 'Asset Node Management'
     },
     status: {
       connected: 'Connected',
@@ -4989,7 +5225,10 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       removeTitle: 'Remove asset path',
       changeRootTitle: 'Change asset path (no files are moved)',
       byPathOption: '(Assigned by path)',
-      deleteTitle: 'Delete vault'
+      deleteTitle: 'Delete vault',
+      delete: 'Delete',
+      removeRootConfirm:
+        'Remove asset path "{name}"? The folder on disk is kept; it is no longer used as a group.'
     },
     member: {
       sectionTitle: 'Members',
@@ -5015,7 +5254,16 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       nameRequired: 'Name cannot be empty',
       memberCredentialsRequired: 'Enter the member username and password',
       memberSaveFailed: 'Could not save the member',
-      memberSaved: 'Member saved'
+      memberSaved: 'Member saved',
+      operationFailed: 'Operation failed',
+      rootCreated: 'Asset path created',
+      renamed: 'Renamed',
+      rootRemoved: 'Asset path removed',
+      rootChanged: 'Group changed',
+      rootReset: 'Group reset to follow the path',
+      rootChangeFailed: 'Could not change the group',
+      vaultDeleted: 'Vault "{name}" deleted',
+      deleteFailed: 'Delete failed'
     }
   },
   aigcImagePanel: {
@@ -5319,8 +5567,9 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     colInfo: 'Info',
     colTags: 'Tags',
     loading: 'Loading…',
-    emptyTitle: 'A place for things you reuse',
-    emptyHint: 'Create one, or drag files into a folder on the left',
+    emptyTitle: '{library} is empty',
+    emptyFolderTitle: 'This folder is empty',
+    filteredEmptyTitle: 'No matching items',
     clearSearch: 'Clear search',
     folderSection: 'Folders',
     createFolder: 'New folder',
@@ -5372,7 +5621,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       modalTitle: 'New blueprint',
       nameLabel: 'Blueprint name',
       namePlaceholder: 'Default: New blueprint node',
-      advancedHint: 'Type, engine version, description',
       advancedToggle: 'Advanced settings',
       typeLabel: 'Blueprint type',
       engineLabel: 'Engine version',
@@ -5389,13 +5637,14 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       typeLabel: 'Collection'
     },
     menu: {
-      changeCover: '🖼 Change cover',
-      recordCover: '⏺ Record cover',
-      resetCover: '↺ Reset to default cover',
-      editInfo: '✎ Edit info',
-      unfavorite: '☆ Unfavorite',
-      favorite: '★ Favorite',
-      delete: '✕ Delete'
+      open: 'Open',
+      changeCover: 'Change cover',
+      recordCover: 'Record cover',
+      resetCover: 'Reset to default cover',
+      editInfo: 'Edit info',
+      unfavorite: 'Unfavorite',
+      favorite: 'Favorite',
+      delete: 'Delete'
     },
     list: {
       colName: 'Name',
@@ -5509,6 +5758,9 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     }
   },
   aigcImageHistoryPanel: {
+    error: {
+      cancelledByUser: 'Generation cancelled'
+    },
     status: {
       generating: 'Generating {progress}%',
       pending: 'Queued',
@@ -5692,11 +5944,12 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     actions: {
       newMaterial: 'New material',
       createMaterialConfirm: 'Create material',
+      open: 'Open',
       favorite: 'Favorite',
       unfavorite: 'Unfavorite',
       textures: 'Textures',
       editInfo: 'Edit info',
-      removeFromLibrary: 'Remove from library'
+      removeFromLibrary: 'Delete'
     },
     collection: {
       badge: 'Collection',
@@ -5725,7 +5978,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     form: {
       nameLabel: 'Material name',
       namePlaceholder: 'Default: New material node',
-      advancedHint: 'Material type, description',
       advancedToggle: 'Advanced settings',
       typeLabel: 'Material type',
       descriptionLabel: 'Description (optional)',
@@ -5754,15 +6006,15 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         'Enter a valid name, or check whether a material with the same path already exists',
       createdDraft: 'Material draft created',
       updatedInfo: 'Material info updated',
-      removed: 'Material entry removed',
+      removed: 'Material deleted',
       collectionCreated: 'Material collection created',
       addedToCollection: 'Added to material collection'
     },
     removeConfirm: {
-      title: 'Remove from material library?',
+      title: 'Delete material?',
       content:
-        '"{name}" will be removed from the offline material library. This only affects Unreal Box\'s local library record and will not delete the external project file.',
-      okText: 'Remove'
+        '"{name}" will be deleted from the material library. External project files are not affected.',
+      okText: 'Delete'
     }
   },
   tiptapToolbar: {
@@ -5867,13 +6119,13 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
   },
   createVaultModal: {
     header: {
-      title: 'New vault',
-      subtitle: 'Create a new resource index to start managing your files'
+      title: 'New vault'
     },
     form: {
       nameLabel: 'Name',
-      namePlaceholder: 'e.g. 3D Model Library, 2024 Project Assets...',
-      modeLabel: 'Mode'
+      namePlaceholder: 'e.g. 3D Models',
+      modeLabel: 'Mode',
+      moreModes: 'Join a team or connect a shared vault'
     },
     mode: {
       reference: {
@@ -5883,13 +6135,11 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       },
       backup: {
         title: 'Copy and archive',
-        desc: 'Copies files entirely into the vault for an independent backup.',
-        hint: "Changes to source files won't affect assets in the vault."
+        desc: 'Copies files entirely into the vault for an independent backup.'
       },
       network: {
         title: 'Network collaboration vault',
-        desc: 'Connect to a LAN share for multi-user collaborative management.',
-        hint: 'Multiple people can access it at once and collaborate on managing assets.'
+        desc: 'Connect to a LAN share for multi-user collaborative management.'
       }
     },
     path: {
@@ -5902,7 +6152,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       tabSmb: 'SMB share',
       tabNas: 'Asset server',
       pathLabel: 'Network path',
-      pathPlaceholder: 'e.g. \\\\192.168.1.100\\Assets',
+      pathPlaceholder: 'e.g. {example}',
       authButton: 'Enter credentials',
       checking: 'Checking network path...',
       accessibleWritable: 'Path is accessible, write permission granted',
@@ -5924,10 +6174,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       apiKeyPlaceholder: 'Browse only without a key; a key is required to upload or overwrite',
       browsePathLabel: 'Shared browse path',
       optionalHint: 'optional',
-      browsePathPlaceholder:
-        'e.g. \\\\192.168.1.100\\Assets, only used to jump to the server directory',
-      browsePathTip:
-        'Only used for "open local path / locate file". For asset server mode, an accessible SMB share path is recommended.'
+      browsePathPlaceholder: 'e.g. {example}, only used to jump to the server directory'
     },
     remote: {
       selectVaultLabel: 'Select vault',
@@ -5947,16 +6194,16 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     footer: {
       cancelButton: 'Cancel',
       creating: 'Creating...',
-      createButton: 'Create now'
+      createButton: 'Create'
     },
     errors: {
       nameRequired: 'Please enter a vault name',
       nameTooShort: 'Vault name must be at least 2 characters',
-      nameInvalidChars: 'Vault name cannot contain special characters < > : " / \\ | ? *',
-      nameInvalidCharsShort: 'Name cannot contain special characters < > : " / \\ | ? *',
+      nameInvalidChars: 'Vault name cannot contain special characters {chars}',
+      nameInvalidCharsShort: 'Name cannot contain special characters {chars}',
       selectPathFailed: 'Failed to select path',
       networkPathRequired: 'Please enter a network path',
-      networkPathFormat: 'Network path should start with \\\\',
+      networkPathFormat: 'Network path should start with {prefix}',
       browsePathFormat: 'Shared browse path should be a UNC or absolute path',
       connectFailed: 'Connection failed',
       connectFailedCheckAddress: 'Connection failed, please check the address',
@@ -5974,9 +6221,9 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     },
     confirm: {
       deleteWithApiKey:
-        'Delete vault "{name}" from the server?\n\nWarning: an API Key was detected, so physical files will be deleted as well!',
+        'Delete vault "{name}" from the server? An admin key is set, so the files on the server will be deleted too.',
       deleteWithoutApiKey:
-        'Delete vault "{name}" from the server?\n\nNote: this only unregisters the vault record on the server; physical files will not be deleted.'
+        'Delete vault "{name}" from the server? Only the vault record is removed; the files on the server are kept.'
     },
     toast: {
       nodeClaimed: 'Asset node claimed',
@@ -6095,6 +6342,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       unmute: 'Unmute microphone',
       muted: 'Microphone muted. Background tasks continue.',
       retry: 'Retry connection',
+      unconfigured: 'No realtime voice model configured',
+      openModelSettings: 'Open model settings',
       boundCall: 'Voice call: {name}',
       interruptByVoice: 'Speak or click to interrupt',
       stop: 'End voice call (background tasks continue)',
@@ -6131,7 +6380,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     },
     skillMenu: {
       title: 'Commands & skills',
-      hint: '↑↓ select · Enter to use',
       loading: 'Loading installed skills…',
       loadFailed: 'Could not load skills',
       retry: 'Retry',
@@ -6139,7 +6387,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       groupCommands: 'Commands',
       groupSkills: 'Skills',
       attach: 'Add files',
-      attachHint: 'Images, documents, spreadsheets, audio and video',
       plusTooltip: 'Add files, commands and skills',
       source: {
         user: 'User',
@@ -6151,6 +6398,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       goal: 'Goal mode — reviews the result automatically and continues until the goal is met',
       team: 'Team mode — hand it a complex task; it assembles a team and works through to a playable build',
       teamArg: '<complex team task>',
+      pm: 'Project manager mode — confirm requirements first, deliver in stages, you sign off',
+      pmArg: '<requirements or a requirements doc>',
       image: 'Switch to image generation',
       compact: "Compact this chat's history to free up context",
       goalArg: '<objective>',
@@ -6168,6 +6417,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       empty: 'No Agent models available',
       configure: 'Open model settings',
       required: 'Select an available model first. Your draft and attachments are preserved',
+      requiredNoDraft: 'Select an available model first',
       loadFailed: 'Could not load models — click to retry',
       busy: 'You can switch Agent models when this task finishes',
       switched: 'Switched to {model}',
@@ -6177,15 +6427,16 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       label: 'Thinking effort',
       processing: 'Thinking...',
       finished: 'Thought process',
-      autoDesc: 'Use the model default',
-      offDesc: 'Reasoning off',
-      minimalDesc: 'Minimal reasoning',
-      lowDesc: 'Low reasoning',
-      mediumDesc: 'Medium reasoning',
-      highDesc: 'High reasoning',
-      xhighDesc: 'Extra high reasoning',
-      maxDesc: 'Maximum reasoning',
-      clamped: '{model} has no {chosen} level — this run uses {actual} instead',
+      levels: {
+        auto: 'Auto',
+        off: 'Off',
+        minimal: 'Minimal',
+        low: 'Low',
+        medium: 'Medium',
+        high: 'High',
+        xhigh: 'Extra high',
+        max: 'Max'
+      },
       fast: 'Fast',
       fastDesc: 'Faster responses, uses about 2× quota'
     },
@@ -6194,8 +6445,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       readOnlyDesc: 'Can inspect and analyze, but cannot change projects, assets or local files',
       askLabel: 'Ask for approval',
       askDesc: 'Always ask before changing the project or assets',
-      autoEditLabel: 'Approve for me',
-      autoEditDesc: 'Only ask for operations detected as risky',
+      autoEditLabel: 'Auto-approve',
+      autoEditDesc: 'Ask only for risky operations',
       yoloLabel: 'Full access',
       yoloDesc: 'Unrestricted access to your project, assets and local files',
       confirmTitle: 'Turn on full access?',
@@ -6212,10 +6463,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       confirmOk: 'Confirm',
       confirmCancel: 'Cancel'
     },
-    contextUsage: 'Context {used} / {total} ({percent}), auto-compacted when full',
-    contextTitle: 'Context window',
-    contextHint:
-      'Auto-compacts when full. You can also compact now: earlier turns become a summary, recent ones stay intact.',
     compactDone: 'Compacted: {before} → {after}',
     compactReason: {
       busy: 'This chat is busy. Please try compacting again shortly',
@@ -6680,7 +6927,12 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     }
   },
   bridgeBanner: {
-    title: 'The engine bridge did not start'
+    title: 'Unreal Engine connection unavailable',
+    portInUse:
+      'Port {port} is in use. Close the program or other Unreal Box window using it, then click Retry.',
+    noPermission: 'Unreal Box has no permission to use port {port}. Restart Unreal Box.',
+    retry: 'Retry',
+    retryFailed: 'The port is still unavailable'
   },
   modelViewer: {
     loading: 'Loading model…',
@@ -6824,7 +7076,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     // The chat's project chip in the top-right corner
     sessionProject: {
       none: 'No project',
-      pick: 'Move to project'
+      pick: 'Move to project',
+      current: 'Current project'
     },
     // Top bar status monitor (the heartbeat button left of the project chip)
     statusMonitor: {
@@ -7028,18 +7281,15 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
   },
   screenRecorderExportPanel: {
     title: 'Recording export',
-    subtitleFallback: 'Trim and export settings',
     resetButton: 'Reset',
     exportButton: 'Export',
     previewSectionTitle: 'Preview',
     noFileTitle: 'No recording selected',
-    noFileDesc: 'Finish a recording first or provide a video URL',
     trimRangeTitle: 'Trim range',
     startLabel: 'Start',
     endLabel: 'End',
     trimDurationLabel: 'Trim duration',
     exportFormatTitle: 'Export format',
-    gifDesc: 'GIF is smaller but has no audio',
     qualityLabel: 'Quality',
     qualityOptions: {
       high: 'High',
@@ -7054,9 +7304,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     bitrateLabel: 'Bitrate',
     advancedSettingsTitle: 'Advanced settings',
     includeAudioTitle: 'Include audio',
-    includeAudioDesc: 'MP4 only',
     highQualityScaleTitle: 'High-quality scaling',
-    highQualityScaleDesc: 'Keeps sharpness and detail',
     summaryTitle: 'Export summary',
     summaryFormat: 'Format',
     summaryDuration: 'Duration',
@@ -7102,13 +7350,25 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       title: 'Delete confirmation',
       okText: 'Delete',
       cancelText: 'Cancel',
-      content: 'This will delete {filesCount} file(s) and {foldersCount} folder(s)',
+      content: {
+        named: 'This will delete "{name}".',
+        files: 'This will delete {count} file(s).',
+        folders: 'This will delete {count} folder(s).',
+        mixed: 'This will delete {filesCount} file(s) and {foldersCount} folder(s).'
+      },
       recoverable: 'They move to Recently Deleted and can be restored later.',
       dontAskAgain: "Don't ask again",
       network: {
         title: 'Delete from the shared vault?',
-        content:
-          'This will delete {filesCount} file(s) and {foldersCount} folder(s), along with the matching directories on the shared drive.',
+        content: {
+          named: 'This will delete "{name}", along with the matching item on the shared drive.',
+          files:
+            'This will delete {count} file(s), along with the matching files on the shared drive.',
+          folders:
+            'This will delete {count} folder(s), along with the matching directories on the shared drive.',
+          mixed:
+            'This will delete {filesCount} file(s) and {foldersCount} folder(s), along with the matching directories on the shared drive.'
+        },
         irreversible:
           'Everyone on the team loses them. A shared vault has no Recently Deleted, so this cannot be undone.'
       }
@@ -7313,6 +7573,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
   // Actions on a local/network path: shared by the chat body context menu and "Open ▾"
   filePathMenu: {
     open: 'Open',
+    openInBrowser: 'Open in built-in browser',
     reveal: 'Show in Explorer',
     copyPath: 'Copy absolute path',
     copyName: 'Copy filename'
@@ -7355,6 +7616,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     editorPlaceholder: 'Start writing your Markdown notes...'
   },
   materialEditor: {
+    localDraft: 'Local draft',
     copiedLibraryPath: 'Library path copied',
     copiedTexturePath: 'Texture path copied',
     sections: {
@@ -8038,7 +8300,12 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       }
     },
     scan: {
-      done: 'Scan complete'
+      done: 'Scan complete',
+      partial: 'Scan complete. {count} folder(s) could not be read.'
+    },
+    aiNaming: {
+      noVisionModel:
+        'No vision-capable model. Assign one to Image understanding in Settings → Models.'
     },
     folder: {
       unknownFolder: 'Unknown folder',
@@ -8362,8 +8629,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     modals: {
       editBrowsePathModal: {
         title: 'Edit shared browse path',
-        pathPlaceholder:
-          'e.g. \\\\192.168.1.100\\Assets, only used to jump to the server directory',
+        pathPlaceholder: 'e.g. {example}, only used to jump to the server directory',
         tip: 'Only used for "open local path / locate file". For asset server mode, an accessible SMB share path is recommended.'
       },
       editServerAddressModal: {
@@ -8533,26 +8799,11 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     defaultGraph: {
       name: 'New event graph',
       description: 'Default event graph'
-    },
-    /*
-     * The four sample blueprints seeded into an empty library.
-     *
-     * An English user opening the blueprint library for the first time saw
-     * four samples described entirely in Chinese. (Whether sample data should
-     * exist at all is a separate question — see review §4.6.)
-     */
-    samples: {
-      damageSystem: 'General damage calculation, physical and magical',
-      calculateDamage: 'Compute the final damage value',
-      damageMultiplier: 'Damage multiplier',
-      isActive: 'Is active',
-      characterController: 'Character movement: jump, sprint, climb',
-      mainMenu: 'Main menu UI blueprint',
-      networkManager: 'Network replication manager'
     }
   },
   miniChatWindow: {
     sendButton: 'Send',
+    stopButton: 'Stop',
     /**
      * Banner shown when this window carries the main chat's context.
      *
@@ -9128,5 +9379,72 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       approve: 'Approve delivery {name}',
       reference: 'Send to {name}'
     }
+  },
+  skillNames: {
+    'agent-complaint': 'Friction Report',
+    'ai-3d-asset-production': 'AI 3D Assets',
+    'asset-library': 'Asset Library',
+    'blender-ue-pipeline': 'Blender Round-Trip',
+    'deep-research': 'Deep Research',
+    'game-jam': 'Game Jam',
+    'image-generation': 'Image Generation',
+    'knowledge-base-and-projects': 'Knowledge Base & Projects',
+    'local-files': 'Local Files',
+    'uebox-hooks': 'Hooks',
+    'sound-effects': 'Sound Effects',
+    'task-to-video': 'Task Video',
+    'ue-actor-placement': 'Actor Placement',
+    'ue-ai-render-from-blockout': 'Blockout to Concept Render',
+    'ue-animation-retargeting': 'Animation Retargeting',
+    'ue-blueprint-graph-editing': 'Blueprint Editing',
+    'ue-content-import-organize': 'Import & Organize Assets',
+    'ue-cpp-workflow': 'C++ Development',
+    'ue-editor-inspection': 'Editor Inspection & Config',
+    'ue-geometry-editing': 'Geometry Editing',
+    'ue-landscape': 'Landscape',
+    'ue-level-organize': 'Outliner Organization',
+    'ue-material-authoring': 'Material Editing',
+    'ue-material-substrate': 'Substrate Materials',
+    'ue-pcg-scattering': 'PCG Scattering',
+    'ue-project-audit': 'Project Audit',
+    'ue-sequencer': 'Sequencer Cameras',
+    'ue-skill-creator': 'Create Skills',
+    'ue-system-diagnostics': 'System Diagnostics',
+    'ue-widget-umg-layout': 'UMG Widgets'
+  },
+  skillDescriptions: {
+    'agent-complaint': 'Turn friction from the last task into an actionable defect report',
+    'ai-3d-asset-production': 'Produce new 3D assets with AI images, DCC tools and the engine',
+    'asset-library': 'Search and curate assets, notes and tags in the asset library',
+    'blender-ue-pipeline': 'Refine UE static meshes or architecture in Blender and bring them back',
+    'deep-research': 'Research public web sources and the knowledge base into a cited report',
+    'game-jam': 'Guide a time-boxed game jam from idea to submitted entry',
+    'image-generation': 'Generate or edit images to spec',
+    'knowledge-base-and-projects':
+      'Manage knowledge base sources, the project library and templates, and import assets into projects',
+    'local-files': 'Read and write local files, search contents and run programs',
+    'uebox-hooks': 'Write hooks that run before or after tool calls',
+    'sound-effects': 'Create UE-ready WAV sound effects',
+    'task-to-video': 'Turn the current task and results into an editable tutorial or promo video',
+    'ue-actor-placement': 'Place, query, move, modify and delete actors in the open level',
+    'ue-ai-render-from-blockout': 'Capture a blockout viewport and render an AI concept image',
+    'ue-animation-retargeting': 'Retarget animation between skeletons and preview the result',
+    'ue-blueprint-graph-editing': 'Write and modify nodes, wires and defaults in Blueprint graphs',
+    'ue-content-import-organize': 'Import files; find, rename and move assets; trace references',
+    'ue-cpp-workflow': 'Write and compile C++ and hot-reload it into the editor',
+    'ue-editor-inspection':
+      'Inspect the viewport, project settings and levels; change engine config',
+    'ue-geometry-editing': 'Edit mesh geometry with Geometry Script',
+    'ue-landscape': 'Create landscapes and set up runtime virtual textures',
+    'ue-level-organize': 'File level actors into World Outliner folders',
+    'ue-material-authoring': 'Author materials and instances, and diagnose material problems',
+    'ue-material-substrate': 'Author Substrate materials (UE 5.4+)',
+    'ue-pcg-scattering': 'Build and debug PCG graphs that scatter meshes over landscapes',
+    'ue-project-audit': 'Audit project size, performance and assets into a ranked report',
+    'ue-sequencer': 'Keyframe camera moves in a Level Sequence',
+    'ue-skill-creator': 'Turn proven work into skills, or fix skills that turned out wrong',
+    'ue-system-diagnostics':
+      'Run console commands and Python, read performance data and crash reports, manage plugins',
+    'ue-widget-umg-layout': 'Create and edit UMG Widget Blueprints'
   }
 }

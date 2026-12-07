@@ -150,7 +150,10 @@ function normalizeModel(
   return {
     id,
     displayName: str(source.displayName) || undefined,
-    supportsVision: source.supportsVision === true,
+    // 现在的对话模型基本都能看图，同「工具」：显式写 false 才关掉。
+    // 标错了也不会卡死：带图被拒时 streamFn 会换视觉模型或去掉图重发
+    supportsVision:
+      source.supportsVision === true || (kind === 'chat' && source.supportsVision !== false),
     supportsVideo: source.supportsVideo === true,
     // 绝大多数在用的模型都支持工具调用，显式写 false 才关掉，
     // 否则用户导入一批模型后会发现 Agent 一个都不能用。
@@ -170,6 +173,11 @@ function normalizeModel(
     // 逐级找 —— 写成 false 会把回落链掐断，老用户存过的 Anthropic 就永远
     // 停在预算那条路上（xhigh / max 与 high 同义）。
     adaptiveThinking: source.adaptiveThinking === true ? true : undefined,
+    // 用户在模型设置里亲手指定的思考格式，压过上面所有自动判断。没选就是「自动」
+    thinkingFormat:
+      source.thinkingFormat === 'adaptive' || source.thinkingFormat === 'budget'
+        ? source.thinkingFormat
+        : undefined,
     contextWindow: positiveInt(source.contextWindow),
     maxOutputTokens: positiveInt(source.maxOutputTokens),
     ttsVoice: kind === 'tts' ? str(source.ttsVoice) || defaultSpeechVoice(id, baseUrl) : undefined,
@@ -183,7 +191,11 @@ function normalizeModel(
     badge: str(source.badge) || undefined,
     description: str(source.description) || undefined,
     allowedRoles: normalizeAllowedRoles(source.allowedRoles),
-    freeOnFailure: source.freeOnFailure === true ? true : undefined
+    freeOnFailure: source.freeOnFailure === true ? true : undefined,
+    teamPreference:
+      kind === 'chat' && (source.teamPreference === 'prefer' || source.teamPreference === 'avoid')
+        ? source.teamPreference
+        : undefined
   }
 }
 
@@ -207,8 +219,10 @@ const IMAGE_APIS: readonly ImageApi[] = [
   'siliconflow-images',
   'ark-images',
   'gemini-images',
+  'minimax-images',
   'uebox-images',
-  'codex-images'
+  'codex-images',
+  'modelscope-images'
 ]
 
 function normalizeImageApi(value: unknown): ImageApi | undefined {

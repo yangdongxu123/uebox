@@ -17,14 +17,15 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { z } from 'zod'
 
-import type { TeamModel } from '../../../../shared/agentTeam'
+import type { TeamModel, TeamUsage } from '../../../../shared/agentTeam'
+import type { FileChange } from '../../../../shared/fileChange'
 import {
   formatInterruptedWrites,
   summarizeDoneWrites,
   WriteLedger,
   type WriteEntry
 } from '../../core/writeLedger'
-import { defineTool, type UnrealAgentTool } from '../defineTool'
+import { defineTool, type ToolRisk, type UnrealAgentTool } from '../defineTool'
 
 /**
  * 把还没有结果的工具调用从继承的上下文里摘掉。
@@ -79,6 +80,29 @@ export function stripPendingToolCalls(messages: readonly AgentMessage[]): AgentM
 }
 
 /** 子 agent 运行结果 */
+/** 子任务里的一次写工具调用。形状对着渲染层 `summarizeChanges()` 读的那几样 */
+export interface SubtaskChange {
+  toolName: string
+  args: unknown
+  /** 按这次参数算过的风险（`effectiveRisk`），不会是 safe */
+  risk: ToolRisk
+  isError: boolean
+  /** 写本地文件时改前改后的快照（见 `localShell.ts`） */
+  fileChange?: FileChange
+  /** 工具返回的 details（去掉 fileChange）。界面靠它读 `undoable`、一次动了哪几样 */
+  result?: unknown
+}
+
+/** 从 `TaskToolDeps.failedChanges` 里取走一次失败调用的改动，取一次就没了 */
+export function takeFailedSubtaskChanges(
+  stash: Map<string, SubtaskChange[]>,
+  toolCallId: string
+): SubtaskChange[] | undefined {
+  const changes = stash.get(toolCallId)
+  stash.delete(toolCallId)
+  return changes?.length ? changes : undefined
+}
+
 export interface SubAgentResult {
   text: string
   /** 子 agent 内部跑了多少条消息，用于界面展示和成本归因 */
@@ -96,8 +120,20 @@ export interface SubAgentResult {
    * 「material_apply ×8」回读不了，「material_apply ×8（BossA）」可以。
    */
   writes?: WriteEntry[]
+  /**
+   * 这一路里每次写工具调用的原样记录，给界面的「本轮改动」用（模型看不到）。
+   *
+   * 子任务的工具调用不进主对话的过程日志，没有这一份，子任务里写的文件、
+   * 改的资产在主对话的改动清单里一条都没有。
+   */
+  changes?: SubtaskChange[]
   /** 这一路是不是以只读模式跑的 */
   readOnly?: boolean
+  /**
+   * 这一路花掉的 token。跟着结果进主会话记录：子任务的请求不写进主会话，
+   * 不留这一份，事后查用量时子任务那部分是看不见的（真机上它是主对话的 1.8 倍）。
+   */
+  usage?: TeamUsage
 }
 
 /**
@@ -143,12 +179,24 @@ export interface TaskToolDeps {
     onProgress?: (text: string) => void
     /** 写操作台账，被停下时由 task 自己读出来交给父 agent */
     ledger?: WriteLedger
+    /** 每次写工具调用的原样记录，边跑边记（见 `SubAgentResult.changes`）。被停下时由 task 交给界面 */
+    changes?: SubtaskChange[]
     /** 调用方点名的模型（见 `models`）。不给就用默认的 */
     model?: TeamModel
   }) => Promise<SubAgentResult>
 
   /** 取当前父 agent 的 transcript。延迟到调用时取，拿到的才是最新的 */
   getParentMessages: () => AgentMessage[]
+
+  /**
+   * 正在跑的调用记下的改动，按调用 id 放着，子任务每写一样就多一条。
+   *
+   * 被停下、出错时 pi 只留错误文字，details 是空的；父 agent 的 `afterToolCall` 从这里取回来
+   * 放进 details，不然子任务写下的文件在「本轮改动」里一条都没有。停下走的是赛跑
+   * （`runAbortable`），错误比子任务收尾先到，所以开跑时就登记。每个 agent 一份：
+   * 调用 id 是模型给的，不同会话可能撞号。没人来取的调用方（外部 MCP）不给
+   */
+  failedChanges?: Map<string, SubtaskChange[]>
 
   /** 生成父上下文的摘要，供 contextMode: 'summary' 使用 */
   summarize?: (messages: AgentMessage[], signal?: AbortSignal) => Promise<string>
@@ -172,7 +220,13 @@ const taskInput = z.object({
   prompt: z
     .string()
     .describe(
-      '给子 agent 的任务描述。不需要重复背景 —— 它默认能看到当前对话的全部上下文。\n' +
+      '给子 agent 的派活单。它默认看不到当前对话，固定写五块：\n' +
+        '目标：做成什么样；\n' +
+        '已知事实：工程、地图、资产路径、node_id、上一步交出来的接口名；\n' +
+        '约束：用户的硬要求、不许动的东西；\n' +
+        '验收：做到什么才算完（编译通过、试玩 print_strings 里出现什么、截图里看到什么）；\n' +
+        '交回什么：要它收尾时交一份交接清单 —— 新建或改过的资产路径，别的步骤要用的函数名、事件名、' +
+        '变量名、Actor 标签，实际跑过的验收和看到的结果，没做完的部分和原因。\n' +
         '**别派「先打开工程再干活」这种活。** 子 agent 的工具清单在它开工那一刻就定死了：' +
         '它就算真把工程打开了，这一轮也拿不到引擎工具，只会回一句「引擎没连上」。' +
         '要开工程就自己先开完，再把后面的活派出去。'
@@ -196,11 +250,11 @@ const taskInput = z.object({
   context_mode: z
     .enum(['inherit', 'summary', 'fresh'])
     .optional()
-    .default('inherit')
+    .default('fresh')
     .describe(
-      'inherit=继承完整对话（默认，信息最全）；' +
-        'summary=只给父对话的摘要（父对话很长时用）；' +
-        'fresh=只给 prompt，不带任何历史（任务与当前对话无关时用）'
+      'fresh=只给 prompt，不带任何历史（默认）；' +
+        'summary=另给一份父对话的摘要；' +
+        'inherit=继承完整对话。它每一步都要带着整段对话，只在背景多到 prompt 里写不下时用'
     )
 })
 
@@ -229,6 +283,7 @@ export function createTaskTool(deps: TaskToolDeps): UnrealAgentTool<SubAgentResu
     description: `把一个界定清晰的子任务交给独立的子 agent 执行。
 
 【什么时候用】
+- 多步构建里的每一步：一个能单独验收的成品（蓝图功能编译通过、试玩无报错；材质做好并挂到网格上；一批资产导入并整理好），子 agent 做到验收通过再交回。写东西的步骤一个一个派
 - 子任务会产生大量中间探索（如遍历几百个资产找符合条件的），你不想让这些噪音污染当前对话
 - 子任务需要长时间反复迭代（如把蓝图连线改到编译通过）
 - 需要多个独立视角（并发起多个 task，让它们分别审查同一份资产）
@@ -242,7 +297,7 @@ export function createTaskTool(deps: TaskToolDeps): UnrealAgentTool<SubAgentResu
 开了它写工具根本不在子 agent 手上；不开的话，在 prompt 里写多少条「禁止修改」都拦不住它
 「顺手修好」，而它改的是用户的工程。
 
-子 agent 默认继承当前对话的完整上下文，**你不需要把背景重复写进 prompt**。
+子 agent 默认从零开始，**看不到当前对话**：把目标、已经查清的事实、约束和要交回的东西写进 prompt。
 它返回的是最终结论，中间过程不会进入当前对话；结论末尾会附一行它实际做过的写操作。`,
     input: deps.models ? withModelInput(deps.models.catalog) : taskInput,
     execute: async (args, ctx) => {
@@ -279,9 +334,12 @@ export function createTaskTool(deps: TaskToolDeps): UnrealAgentTool<SubAgentResu
       const ledger = new WriteLedger()
       ctx.setAbortNote?.(() => formatInterruptedWrites(ledger.list(), Boolean(read_only)))
 
+      const changes: SubtaskChange[] = []
+      deps.failedChanges?.set(ctx.toolCallId, changes)
       const result = await deps.runSubAgent({
         prompt,
         ledger,
+        changes,
         ...(namespaces ? { namespaces } : {}),
         ...(read_only ? { readOnly: true } : {}),
         ...(pinned ? { model: pinned } : {}),
@@ -290,6 +348,7 @@ export function createTaskTool(deps: TaskToolDeps): UnrealAgentTool<SubAgentResu
         // 子 agent 的进度实时冒泡到界面，用户能看到它在干什么
         onProgress: (text) => ctx.report({ text })
       })
+      deps.failedChanges?.delete(ctx.toolCallId)
 
       // 审计那一行跟着结论走。子 agent 的结论是它自己写的，可能与事实不符；
       // 这一行不是它写的，是记账记出来的

@@ -10,6 +10,7 @@ import { useI18n } from 'vue-i18n'
 import { useAIConfigStore, type AgentFollowUpBehavior } from '@renderer/store/modules/aiConfig'
 import type { SendShortcut } from '@renderer/views/Assistant/composables/sendShortcut'
 import ArchivedChatsModal from './ArchivedChatsModal.vue'
+import ProfileHooks from './ProfileHooks.vue'
 import AppButton from '@renderer/components/AppButton.vue'
 import AppSwitch from '@renderer/components/AppSwitch.vue'
 import { appSettingsAPI } from '@renderer/api/appSettings'
@@ -149,6 +150,13 @@ const assetReadonlyLock = ref(false)
 const browserAllowLocalNetwork = ref(false)
 
 /**
+ * 允不允许 agent 操作电脑上的其他程序。默认开，下一条消息起生效。
+ * 驱动只有 Windows 版，别的系统不显示这一行。
+ */
+const computerUseEnabled = ref(true)
+const computerUseSupported = window.api.platform === 'win32'
+
+/**
  * 审批卡片上点过「以后都允许」的工具。空着就整行不显示 —— 没点过的人用不上它。
  * 存在应用设置里，审批门每次调用现读，这里移除下一次调用就算数。
  */
@@ -239,6 +247,8 @@ onMounted(async () => {
     // 两个都只认 true，和主进程的兜底一致
     assetReadonlyLock.value = settings.assetReadonlyLock === true
     browserAllowLocalNetwork.value = settings.agentBrowserAllowLocalNetwork === true
+    // 只认 false 才算关，和主进程的兜底一致
+    computerUseEnabled.value = settings.agentComputerUseEnabled !== false
     alwaysAllowedTools.value = settings.agentAlwaysAllowedTools ?? []
   } catch (error) {
     console.error('读取应用设置失败:', error)
@@ -304,6 +314,15 @@ watch(browserAllowLocalNetwork, async (enabled) => {
     await window.api.appSettings.set({ agentBrowserAllowLocalNetwork: enabled })
   } catch (error) {
     console.error('设置浏览器局域网访问失败:', error)
+  }
+})
+
+watch(computerUseEnabled, async (enabled) => {
+  if (!appSettingsLoaded.value) return
+  try {
+    await window.api.appSettings.set({ agentComputerUseEnabled: enabled })
+  } catch (error) {
+    console.error('设置操作电脑开关失败:', error)
   }
 })
 
@@ -488,6 +507,17 @@ watch(browserAllowLocalNetwork, async (enabled) => {
             :aria-label="$t('profile.ai.browserAllowLocalNetwork')"
           />
         </div>
+        <div v-if="computerUseSupported" class="setting-item">
+          <div class="setting-info">
+            <div class="setting-label">{{ $t('profile.ai.computerUse') }}</div>
+            <div class="setting-desc">{{ $t('profile.ai.computerUseDesc') }}</div>
+          </div>
+          <AppSwitch
+            v-model:checked="computerUseEnabled"
+            :disabled="!appSettingsLoaded"
+            :aria-label="$t('profile.ai.computerUse')"
+          />
+        </div>
         <div v-if="alwaysAllowedTools.length > 0" class="setting-item always-allowed">
           <div class="setting-info">
             <div class="setting-label">{{ $t('profile.ai.alwaysAllowedTools') }}</div>
@@ -511,6 +541,8 @@ watch(browserAllowLocalNetwork, async (enabled) => {
         </div>
       </div>
     </section>
+
+    <ProfileHooks />
 
     <!-- 归档对话 -->
     <ArchivedChatsModal v-model:visible="showArchivedChats" />

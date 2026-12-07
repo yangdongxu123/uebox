@@ -9,21 +9,31 @@
     浮层。两种形态的差别只有定位，见 `useApprovalDock.ts`。
   -->
   <Teleport :to="dockTarget">
-    <div v-if="pendingAction" class="sensitive-action-confirm" :class="{ floating: !dock }">
+    <div v-if="pendingAction" class="sensitive-action-confirm" :class="{ floating: !docked }">
       <div class="confirm-header">
         <div class="header-left">
           <PhWarning class="warning-icon" />
           <span class="header-title">{{ t('assistant.sensitiveAction.title') }}</span>
+          <span v-if="foreignSession" class="source-chat" :title="foreignSession.title">
+            {{ foreignSession.title }}
+          </span>
         </div>
-        <div v-if="queueLength > 1" class="queue-badge">
-          {{ t('assistant.sensitiveAction.queued', { count: queueLength - 1 }) }}
+        <div class="header-right">
+          <AppButton
+            v-if="foreignSession"
+            size="small"
+            variant="text"
+            class="btn-goto-chat"
+            @click="goToSourceChat"
+          >
+            {{ t('assistant.sensitiveAction.goToChat') }}
+          </AppButton>
+          <div v-if="queueLength > 1" class="queue-badge">
+            {{ t('assistant.sensitiveAction.queued', { count: queueLength - 1 }) }}
+          </div>
         </div>
       </div>
       <div class="confirm-body">
-        <div class="action-type">
-          <span class="label">{{ t('assistant.sensitiveAction.actionType') }}:</span>
-          <span class="value">{{ pendingAction.typeLabel }}</span>
-        </div>
         <div class="action-description">
           {{ pendingAction.description }}
           <span v-if="aiExplanation" class="ai-explanation">{{ aiExplanation }}</span>
@@ -31,8 +41,11 @@
             <PhCircleNotch class="icon-spin" />
           </span>
         </div>
-        <div v-if="pendingAction.details" class="action-details">
-          <code>{{ formatDetails(pendingAction.details) }}</code>
+        <div v-if="detailBlocks.length" class="action-details">
+          <div v-for="block in detailBlocks" :key="block.key" class="detail-block">
+            <div v-if="detailBlocks.length > 1" class="detail-key">{{ block.key }}</div>
+            <pre><code>{{ block.text }}</code></pre>
+          </div>
         </div>
       </div>
       <div class="confirm-footer">
@@ -49,7 +62,12 @@
           </AppButton>
         </div>
         <div class="footer-right">
-          <AppButton variant="default" class="btn-reject" @click="handleReject">
+          <AppButton
+            ref="rejectButtonRef"
+            variant="default"
+            class="btn-reject"
+            @click="handleReject"
+          >
             <template #icon><PhX /></template>
             {{ t('assistant.sensitiveAction.reject') }}
           </AppButton>
@@ -71,7 +89,12 @@
           >
             {{ t('assistant.sensitiveAction.allowForever') }}
           </AppButton>
-          <AppButton variant="primary" class="btn-confirm" @click="handleConfirm">
+          <AppButton
+            variant="primary"
+            class="btn-confirm"
+            :danger="pendingAction.destructive"
+            @click="handleConfirm"
+          >
             <template #icon><PhCheck /></template>
             {{ t('assistant.sensitiveAction.confirm') }}
           </AppButton>
@@ -92,7 +115,7 @@ import AppButton from '@renderer/components/AppButton.vue'
  * 事件分发器上。原因见那个 store 的注释 —— 助手页没有 keep-alive，状态和监听
  * 一旦跟着组件走，切个标签页这次审批就只能等超时了。
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
   PhCheck,
   PhCircleNotch,
@@ -106,7 +129,12 @@ import { aiAPI, ChatAbortedError } from '@renderer/api/ai'
 import { clampOutputTokens } from '@core/shared/tokenBudget'
 import { getModelLimits } from '@renderer/services/notebook/contextBudget'
 import { useApprovalDisplay } from '@renderer/components/useApprovalDisplay'
-import { useApprovalDock } from '@renderer/components/useApprovalDock'
+import { useApprovalDock, useApprovalDockChatSid } from '@renderer/components/useApprovalDock'
+import { useRouter } from 'vue-router'
+import { usePendingApprovalsStore } from '@renderer/store/modules/pendingApprovals'
+import { useChatSessionsStore, type ChatSession } from '@renderer/store/modules/chatSessions'
+import { useTabsStore } from '@renderer/store/modules/tabs'
+import { chatSessionRoute } from '@renderer/common/chatRoute'
 
 const { t, locale } = useI18n()
 
@@ -117,7 +145,41 @@ const { current: pendingAction, queueLength, reply } = useApprovalDisplay()
  * 走浮层形态（库页面点「放进当前工程」这类，用户此刻不在对话里）。
  */
 const dock = useApprovalDock()
-const dockTarget = computed<HTMLElement | string>(() => dock.value ?? 'body')
+const dockChatSid = useApprovalDockChatSid()
+const approvals = usePendingApprovalsStore()
+const chatSessions = useChatSessionsStore()
+const tabsStore = useTabsStore()
+const router = useRouter()
+
+/**
+ * 这条审批来自哪条对话 —— 只在它不是眼前这条时有值。
+ *
+ * 不是眼前这条就不停靠到输入框上方，改走浮层，卡片头写明来源并给「前往」。
+ * 找不到来源（库页面发起的操作没有对话）时按原样处理。
+ */
+const foreignSession = computed<ChatSession | null>(() => {
+  const request = approvals.current
+  if (!request) return null
+  const source = chatSessions.sessionByAgentSessionId(request.sessionId)
+  if (!source || source.id === dockChatSid.value) return null
+  return source
+})
+
+const docked = computed<boolean>(() => Boolean(dock.value) && !foreignSession.value)
+const dockTarget = computed<HTMLElement | string>(() =>
+  docked.value && dock.value ? dock.value : 'body'
+)
+
+function goToSourceChat(): void {
+  const target = foreignSession.value
+  if (!target) return
+  void router?.push(
+    chatSessionRoute(
+      target.id,
+      tabsStore.historyTabs.map((tab) => tab.path)
+    )
+  )
+}
 
 /** AI 解释内容 */
 const aiExplanation = ref('')
@@ -150,16 +212,41 @@ watch(
 onBeforeUnmount(cancelExplain)
 
 /**
- * 格式化操作详情
+ * 参数按字段拆开显示。字符串字段（脚本、命令、路径）显示原文，不再是
+ * 带 `\"`、`\n` 的 JSON 转义串 —— 用户批的就是这段原文；其余字段照旧按 JSON 排版。
+ * 只有一个字段时不显示字段名。
  */
-function formatDetails(details: Record<string, unknown>): string {
+const detailBlocks = computed<Array<{ key: string; text: string }>>(() => {
+  const details = pendingAction.value?.details
+  if (!details) return []
+  return Object.entries(details).map(([key, value]) => ({
+    key,
+    text: typeof value === 'string' ? value : stringifyDetail(value)
+  }))
+})
+
+function stringifyDetail(value: unknown): string {
   try {
-    // 将 JSON 中的转义换行符 \n 替换为实际换行符，以便在界面上正确显示多行文本
-    return JSON.stringify(details, null, 2).replace(/\\n/g, '\n')
+    return JSON.stringify(value, null, 2) ?? String(value)
   } catch {
-    return String(details)
+    return String(value)
   }
 }
+
+/**
+ * 不可撤销的操作：焦点默认落在「拒绝」上，误按回车不会把事做了。
+ * 其他级别不抢焦点，用户可能正在输入框里打字。
+ */
+const rejectButtonRef = ref<{ $el?: HTMLElement } | null>(null)
+watch(
+  () => pendingAction.value?.toolCallId,
+  async (id) => {
+    if (!id || !pendingAction.value?.destructive) return
+    await nextTick()
+    rejectButtonRef.value?.$el?.focus?.()
+  },
+  { immediate: true }
+)
 
 function handleConfirm(): void {
   reply('approve')
@@ -347,7 +434,24 @@ Please explain what this operation means and does.`
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
   }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-shrink: 0;
+  }
+}
+
+.source-chat {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+  font-size: 12px;
 }
 
 .warning-icon {
@@ -376,22 +480,6 @@ Please explain what this operation means and does.`
 
 .confirm-body {
   margin-bottom: 12px;
-}
-
-.action-type {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 6px;
-  font-size: 13px;
-
-  .label {
-    color: var(--color-text-secondary);
-  }
-
-  .value {
-    color: var(--color-text-primary);
-    font-weight: 500;
-  }
 }
 
 .action-description {
@@ -442,12 +530,26 @@ Please explain what this operation means and does.`
   max-height: 300px;
   overflow: auto;
 
-  code {
-    font-family: 'Consolas', 'Monaco', monospace;
+  .detail-block + .detail-block {
+    margin-top: var(--space-2);
+  }
+
+  .detail-key {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+
+  pre {
+    margin: 0;
+    font-family: var(--font-mono);
     font-size: 12px;
     color: var(--color-text-secondary);
-    white-space: pre-wrap;
-    word-break: break-all;
+    /* 脚本保留原有缩进和换行，长行横向滚动，不在半个标识符处折断 */
+    white-space: pre;
+  }
+
+  code {
+    font-family: inherit;
   }
 }
 

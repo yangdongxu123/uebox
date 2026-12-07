@@ -6,6 +6,11 @@ import {
   type ProviderView,
   type SettingsView
 } from '@core/shared/aiProvider'
+import { isPlanProvider } from '@core/shared/creatorPlan'
+import {
+  hostOf,
+  isRelayProvider
+} from '@/views/System/Preferences/panels/AIProviders/simpleModelConfig'
 
 export interface AgentModelOption {
   key: string
@@ -61,9 +66,19 @@ export function buildAgentModelCatalog(
 ): AgentModelCatalog {
   const groups = settings.providers
     .filter((provider) => provider.kind === ROLE_KIND.agent && provider.models.length > 0)
-    .map((provider): AgentModelGroup => {
-      const providerName = provider.displayName.trim() || provider.id
+    .map((provider): AgentModelGroup & { mergeKey: string } => {
+      const relay = isRelayProvider(provider)
+      const providerName = relay
+        ? hostOf(provider.baseUrl)
+        : provider.displayName.trim() || provider.id
       return {
+        // 套餐的对话模型按协议分在两个来源里（Claude 单独一个），中转站按接口拆成几个来源：
+        // 对用户都是一个服务商，合成一组
+        mergeKey: isPlanProvider(provider.id)
+          ? 'plan'
+          : relay
+            ? `relay:${providerName}`
+            : provider.id,
         providerId: provider.id,
         providerName,
         // 选中的写进主模型那一格（chat，Agent 已并进去），对话钉住的按 agent 校验：两个都得允许
@@ -85,6 +100,19 @@ export function buildAgentModelCatalog(
       }
     })
     .filter((group) => group.options.length > 0)
+    .reduce<Array<AgentModelGroup & { mergeKey: string }>>((merged, group) => {
+      const same = merged.find((item) => item.mergeKey === group.mergeKey)
+      if (same) same.options = [...same.options, ...group.options]
+      else merged.push(group)
+      return merged
+    }, [])
+    .map(
+      (group): AgentModelGroup => ({
+        providerId: group.providerId,
+        providerName: group.providerName,
+        options: group.options
+      })
+    )
 
   const options = groups.flatMap((group) => group.options)
   const globalBinding = settings.roles.agent ?? settings.roles.chat ?? null

@@ -99,6 +99,8 @@ interface ToolResultData {
   toolCallId?: string
   result: unknown
   isError?: boolean
+  /** 失败的 `task` 交回的子任务改动清单（`result` 那时是错误文本） */
+  changes?: unknown[]
   sessionId?: string
 }
 
@@ -429,7 +431,8 @@ export function initAgentEventDispatcher(): void {
         toolName: data.toolName,
         isError: data.isError,
         // 界面优先展示结构化结果；工具没给 details 时退回文本，至少有东西可显示
-        result: data.isError ? data.text || data.details : (data.details ?? data.text)
+        result: data.isError ? data.text || data.details : (data.details ?? data.text),
+        ...(data.isError ? failedChanges(data.details) : {})
       })
     }
   )
@@ -508,6 +511,7 @@ export function initAgentEventDispatcher(): void {
       args: unknown
       allowAlways?: boolean
       allowForever?: boolean
+      scope?: { key: string; label: string; recipient?: string }
     }) => {
       if (!data?.toolCallId) return
       // 独立对话窗口只弹它自己那条对话的：别的对话的审批主窗口那边弹着
@@ -521,7 +525,9 @@ export function initAgentEventDispatcher(): void {
         args: data.args,
         allowAlways: data.allowAlways !== false,
         // 和 allowAlways 相反，没给就不摆按钮：旧主进程不认 forever
-        allowForever: data.allowForever === true
+        allowForever: data.allowForever === true,
+        // 按对象审批（操作电脑）：没带过来的话卡片退回按工具名问，写不出程序名和发送至
+        ...(data.scope ? { scope: data.scope } : {})
       })
     }
   )
@@ -556,6 +562,13 @@ export function initAgentEventDispatcher(): void {
       paintStreamingMessage(data.sessionId)
     }
   )
+
+  // 有人开始答提问卡片了（可能是在独立对话窗口里），这边的倒计时也撤掉
+  on('agent-v3:question-held', (data: { sessionId?: string; toolCallId?: string }) => {
+    if (!data?.sessionId || !data.toolCallId) return
+    getStreamStore().holdQuestion(data.sessionId, data.toolCallId)
+    paintStreamingMessage(data.sessionId)
+  })
 
   // ── 上下文用量：内核算的真数 ─────────────────────────────────────────
   // 界面上原本那个计数是渲染层按屏幕上的消息估的，算不到系统提示词、
@@ -662,6 +675,24 @@ export function initAgentEventDispatcher(): void {
     )
   })
 
+  // ── 思考档位被拒，已改用更低的一档 ──────────────────────────────────
+  on(
+    'agent-v3:thinking-downgraded',
+    (data: { sessionId: string; model: string; from: string; to: string }) => {
+      if (!data?.sessionId) return
+      notify(
+        data.sessionId,
+        i18n.global.t(
+          data.to === 'off'
+            ? 'assistant.agentMode.thinkingDisabled'
+            : 'assistant.agentMode.thinkingDowngraded',
+          { model: data.model, from: data.from, to: data.to }
+        ),
+        'warning'
+      )
+    }
+  )
+
   // ── 结束 ────────────────────────────────────────────────────────────
   on('agent-v3:done', (data: { sessionId: string }) => {
     if (!data?.sessionId) return
@@ -717,6 +748,13 @@ export function answerAgentQuestion(
 ): void {
   agentV3API.replyQuestion(toolCallId, action, answers)
   getStreamStore().resolveQuestion(sessionId, toolCallId, action, answers)
+  paintStreamingMessage(sessionId)
+}
+
+/** 用户开始答一张带倒计时的提问卡片：主进程撤掉自动作答，卡片上的倒计时随即消失 */
+export function holdAgentQuestion(sessionId: string, toolCallId: string): void {
+  agentV3API.holdQuestion(toolCallId)
+  getStreamStore().holdQuestion(sessionId, toolCallId)
   paintStreamingMessage(sessionId)
 }
 
@@ -898,4 +936,10 @@ export function findActiveSessionByChatSid(chatSid: string): string | null {
     }
   }
   return null
+}
+
+/** 失败的结果只显示错误文本，子任务失败前写下的改动另外带上，不然「本轮改动」看不到 */
+function failedChanges(details: unknown): { changes?: unknown[] } {
+  const changes = (details as { changes?: unknown } | null | undefined)?.changes
+  return Array.isArray(changes) && changes.length > 0 ? { changes } : {}
 }

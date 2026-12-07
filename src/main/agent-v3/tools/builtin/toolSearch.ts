@@ -4,11 +4,25 @@
  * 预算按 UTF-8 字节约束，避免中文统一除以字符比例导致的系统性低估。
  */
 import { z } from 'zod'
-import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import { defineTool, type ToolOutcome, type UnrealAgentTool } from '../defineTool'
-import { BROWSER_TOOL_NAMES } from '../toolNames'
+import type {
+  AfterToolCallContext,
+  AgentEvent,
+  AgentMessage,
+  AgentToolResult,
+  BeforeToolCallContext
+} from '@earendil-works/pi-agent-core'
+import { validateToolArguments } from '@earendil-works/pi-ai'
+import {
+  defineTool,
+  effectiveRisk,
+  toToolSchema,
+  type ToolOutcome,
+  type UnrealAgentTool
+} from '../defineTool'
 
 export const TOOL_SEARCH_NAME = 'search_tools'
+/** 固定清单模式下转调其余工具的入口。见 `createToolSearch` 的 `fixed` */
+export const CALL_TOOL_NAME = 'call_tool'
 /*
  * 这里曾经有一个 `LOADED_TOOL_BYTES = 64_000` 的加载区上限，2026-09-17 整个删掉。
  *
@@ -25,130 +39,18 @@ export const TOOL_SEARCH_NAME = 'search_tools'
  */
 
 /**
- * docs/常驻工具集选定-2026-09-17.md §3。仅在原权限过滤后仍可用时常驻。
+ * 没人动过设置时常驻的工具：只有会话现造、设置页不列出的宿主交互工具。
  *
- * 末尾三个（`ue_get_actor` / `ue_screenshot` / `ue_playtest`）是 2026-09-17 按
- * **「完全没有替代、且高频」** 这条判据补进来的，见文档 §4.2 / §4.3 ——
- * 纯按频次性价比排，这三个都在边缘甚至落选（`ue_screenshot` 0.5 pp 每千 token）。
- * 换判据的理由有两条：
- *
- * 1. 频次数据本身可疑。那 166 个会话是开发期测试记录，重心在蓝图和材质，
- *    actor / 关卡那几路被系统性压低了（文档 §5.7）。「有没有替代品」不随测试重心漂移。
- * 2. `ue_get_actor` 是 09-11 的头号混淆磁铁（22 次误伸里 10 次指向它），
- *    但那是**描述写太宽**造成的，已按文档 §6.5 改掉。藏起来不会让误用消失，
- *    只会换个形式落到别的常驻工具头上。
+ * 2026-11-08 起设置页列出的工具默认全部按需加载（以前是文档 §3 点名的 30 个加
+ * 8 个整组常驻的小组，见 docs/常驻工具集选定-2026-09-17.md 和 git 历史）。
+ * 想常驻哪个，用户在「设置 → 工具」里自己打开，存在 `agentResidentTools`。
  */
-export const RESIDENT_TOOL_NAMES = [
-  'load_skill',
-  'ue_get_project_info',
-  'ue_content_search',
-  'ue_get_current_level',
-  'ue_session_health',
-  'read_skill_resource',
-  'project_list',
-  'list_engines',
-  'ue_get_selection',
-  'read_local_file',
-  'list_local_dir',
-  'grep_local_files',
-  'find_local_files',
-  'write_local_file',
-  'edit_local_file',
-  'web_search',
-  'web_read',
-  'ue_run_python_script',
-  'run_shell_command',
-  'ue_run_console_command',
-  'ue_save',
-  'ue_list_unsaved',
-  'ue_undo',
-  'ue_undo_history',
-  'search_assets',
-  'library_overview',
-  'task',
-  // 见上面文件注释：按「没有替代品」补入，不是按频次
-  'ue_get_actor',
-  'ue_screenshot',
-  'ue_playtest'
-] as const
-
-const CORE_NAMES = new Set<string>([
-  ...RESIDENT_TOOL_NAMES,
-  // 宿主交互能力按文档 §5.6 常驻；对话归属沿用首版 Beta 的常驻行为。
+const DEFAULT_RESIDENT_NAMES = new Set<string>([
   'ask_user',
   'voice_report',
   'set_session_project',
   'update_plan',
-  'wrap_up',
-  ...BROWSER_TOOL_NAMES
-])
-
-/**
- * 整组常驻的小组。2026-09-21 加。
- *
- * ## 这条线是怎么算出来的
- *
- * 折叠省的是**前缀字节**，但开了 prompt cache 之后前缀字节很便宜（首轮 1.25×
- * 写入，之后每轮 0.1× 读取），而**每加载一次组都让前缀变一次 = 作废整份缓存、
- * 全价重写一遍**。把一个组常驻 vs 折叠，跑一个 N 轮的会话：
- *
- * - 常驻：`1.25·g + 0.1·g·(N−1)`，N=10 时是 `2.15·g`
- * - 折叠且用到：比常驻多付 `1.25·P₀ − 0.1·g·(t−1)` ≈ `1.25·P₀`（P₀ 是底座前缀）
- *
- * 所以折叠划算的条件是 `p · 1.25·P₀ < (1−p) · g · 2.15`，其中 p 是「这个组在一条
- * 会话里被用到」的概率。P₀ ≈ 24,000 token 时右边那个阈值是 37,500 —— 一次加载事件
- * 顶得上 **17 轮**把这个组白带在前缀里。小组根本摊不平这笔钱。
- *
- * 逐组的盈亏平衡 p（`g × 2.15 / 37500`，g 取实测字节 ÷ 3.05 换成 token）。
- * **字节数测于 2026-09-21**，用 `TOOL_SEARCH_MEASURE=1` 跑
- * `toolSearchCatalog.test.ts` 的「记录各按需工具组的体积」可以复现 ——
- * 描述改一改这些数就会漂（本表成稿当天 `ue.sequencer` 就从 9,526 漂到 10,468），
- * 所以**重算这张表之前先重测一遍**，别拿今天的字节去比去年的行：
- *
- * | 组 | 字节 | 平衡 p | 取舍 |
- * |---|---:|---:|---|
- * | `local` | 1,129 | 2.1% | 常驻 |
- * | `mcp` | 3,187 | 6.0% | **留在折叠区**，见下 |
- * | `note` | 1,219 | 2.3% | 常驻 |
- * | `ue.mesh` | 1,309 | 2.5% | 常驻 |
- * | `ue.cpp` | 3,322 | 6.2% | 常驻 |
- * | `ue.animation` | 4,158 | 7.8% | 常驻 |
- * | `library` | 4,737 | 8.9% | 常驻 |
- * | `ue.input` | 5,331 | 10.0% | 常驻 |
- * | `ue.editor` | 6,098 | 11.5% | 常驻 |
- * | `ue.system` | 8,253 | 15.5% | **留在折叠区** |
- * | `video.production` | 9,521 | 17.9% | **留在折叠区** |
- * | `ue.sequencer` | 10,468 | 19.7% | **留在折叠区** |
- *
- * 线划在 6.1 KB 和 8.3 KB 之间，不是「小于 10 KB」这种整数 —— 上面三个的平衡 p
- * 已经进了 15%~20%，而 `ue.system` 在真实会话样本里是 12%（27/223 轮）。**它们是
- * 真正的边缘，留在折叠区等数据，不是被漏掉了。**
- *
- * `mcp`（2026-09-22 加）按平衡 p 排在 `ue.cpp` 和 `library` 之间，也就是这张表的
- * 常驻那一侧，但**没有放进来**：整组常驻另有一条 30,000 字节的线
- *（见 `toolSearchCatalog.test.ts` 的「测量完整真实定义」），此刻只剩约 1.5 KB 余量，
- * 放它进去就得抬那条线 —— 而那条线的规矩是「要抬先拿实测 p，不是改个数字」，
- * 我没有这个组的实测 p。折叠它的代价由另外两条路补上：`local-files` 技能正文里
- * 点了 `connect_mcp_server` 的名字（技能带组是主路径），系统提示词的 MCP 那一段
- * 也一直写着这个工具名（见 `capabilities/mcp/promptSection.ts`），
- * 所以模型不必靠 `search_tools` 撞才知道它存在。
- *
- * ## 这里的不确定性，别当它已经定了
- *
- * p 的分母是「会话」还是「轮次」会把结论翻过来：按轮次算，223 轮的样本里除
- * `ue.mesh`（7.2%）外这些组都 ≤5%，`ue.cpp` 往下那几个就该折叠。按会话算（一次
- * 加载事件本来就是会话级的），p 要乘 3~5 倍，整张表才都站得住。**我按会话算，
- * 因为付钱的单位是加载事件。**这个换算系数现在没有实测，拿到之后要回来重算。
- */
-export const RESIDENT_TOOL_GROUPS = new Set<string>([
-  'local',
-  'note',
-  'ue.mesh',
-  'ue.cpp',
-  'ue.animation',
-  'library',
-  'ue.input',
-  'ue.editor'
+  'wrap_up'
 ])
 
 /**
@@ -158,8 +60,32 @@ export const RESIDENT_TOOL_GROUPS = new Set<string>([
  * 是唯一的加载入口，把它们挪出常驻区就没人能再加载任何工具；`ask_user` 是模型
  * 卡住时唯一能问人的通道；`task` 是派生子任务的入口。这几个被关掉的失败方式是
  * 「助手整个不动了，而设置页上看不出为什么」—— 不给这个开关。
+ * 外加 `BASIC_TOOL_NAMES` 那七个基本功工具。
  */
+/**
+ * 基本功工具：读写本机文件、查找、跑命令。两种模式下都在清单里，设置页列出来但锁在打开位置。
+ *
+ * 2026-12-02 加。用户反馈：工具搜索模式下把 `run_shell_command` 关成按需加载之后，
+ * 助手说找不到这个工具。这几个是做任何事都要用的底座，模型默认它们在手边，
+ * 不会为了「跑条命令」先去搜一次；Claude Code 的延迟工具也是这样分的
+ * （Bash / Read / Edit / Grep 常驻，其余按需）。七个定义的体积由
+ * `toolSearchCatalog.test.ts` 的常驻字节门禁盯着。
+ *
+ * 只读 / Ask 对话里写文件和命令行照样不给：`applyFinalToolPolicy` 先按风险滤过，
+ * 常驻只在滤剩下的池子里生效。
+ */
+export const BASIC_TOOL_NAMES = new Set<string>([
+  'read_local_file',
+  'list_local_dir',
+  'find_local_files',
+  'grep_local_files',
+  'write_local_file',
+  'edit_local_file',
+  'run_shell_command'
+])
+
 export const ALWAYS_RESIDENT_TOOL_NAMES = new Set<string>([
+  ...BASIC_TOOL_NAMES,
   'load_skill',
   'read_skill_resource',
   'search_tools',
@@ -174,12 +100,16 @@ export const ALWAYS_RESIDENT_TOOL_NAMES = new Set<string>([
   'team_deliver',
   'team_message',
   'team_snapshot',
-  'team_status'
+  'team_status',
+  // 项目经理模式（`/pm`）的三个，同上：只有那种会话里才有
+  'pm_brief',
+  'pm_report',
+  'pm_ask'
 ])
 
 /** 没人动过设置时，这个工具是不是常驻。设置页拿它当每一条的默认值 */
 export function isDefaultResidentTool(tool: GroupedTool): boolean {
-  return CORE_NAMES.has(tool.name) || RESIDENT_TOOL_GROUPS.has(toolSearchGroup(tool))
+  return DEFAULT_RESIDENT_NAMES.has(tool.name) || BASIC_TOOL_NAMES.has(tool.name)
 }
 
 /**
@@ -227,11 +157,11 @@ const DOMAIN_TERMS: Record<string, string> = {
   'ue.cpp': '代码 编译 类 模块 c++ compile code module',
   'ue.input': '输入 按键 操作 映射 input action key mapping',
   'ue.input.edit': '加按键 绑定 键位 新建输入动作 改映射 add bind key mapping input action imc',
-  box: '盒子 对话记录 会话 状态 导入 卡住 续传 技能 开关 备份 box session status import skill backup',
+  box: '盒子 对话记录 会话 状态 导入 卡住 续传 技能 开关 备份 套餐 订阅 Box Plan box session status import skill backup plan subscription',
   asset: '盒子素材库 保管库 标签 文件夹 asset library vault tag folder',
   library: '蓝图库 材质库 片段 收藏 snippet library',
   project:
-    '工程 项目 创建 打开 启动 打包 发布 可执行文件 冒烟 project create open launch package build exe smoke',
+    '工程 项目 创建 打开 启动 打包 发布 可执行文件 冒烟 压缩 上传 jam 英文 中文 文字 本地化 录屏 录制 玩法视频 project create open launch package build exe smoke zip itch english localization record video gameplay',
   engine: '引擎 版本 安装 路径 engine version install path',
   aigc: '生成 图片 视频 三维 音效 声音 generate image video 3d sound effect sfx',
   'video.production':
@@ -239,6 +169,9 @@ const DOMAIN_TERMS: Record<string, string> = {
   note: '笔记 记事 待办 摘录 note todo memo',
   notebook: '知识库 笔记本 wiki 文档库 notebook knowledge wiki',
   browser: '浏览器 网页 点击 输入 browser webpage click',
+  computer:
+    '操作电脑 桌面程序 其他软件 打包版 试玩 启动器 安装器 窗口 computer desktop app launcher installer',
+  'computer.input': '双击 右键 按键 快捷键 拖拽 单步 hotkey drag',
   local: '本机 文件 目录 搜索 读写 local file directory search read write',
   'local.shell': '命令行 终端 脚本 执行 shell terminal command run',
   mcp: 'mcp 接入 连接 服务 第三方 集成 插件 server connect integration',
@@ -298,8 +231,36 @@ interface Entry {
   /** 加载粒度。算一次存下来 —— 打分、去重、分页每一步都要用 */
   group: string
   bytes: number
+  /** 正文字段：说明全文 + 参数表 */
   frequencies: Map<string, number>
   length: number
+  /** 标题字段：工具名 + 组 + 领域词 + 说明的第一句。见 `rank` */
+  head: Map<string, number>
+  headLength: number
+}
+
+function termCounts(tokens: string[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const token of tokens) counts.set(token, (counts.get(token) ?? 0) + 1)
+  return counts
+}
+
+function indexTool(tool: UnrealAgentTool<never>): Entry {
+  const group = toolSearchGroup(tool)
+  const head = terms(
+    [tool.name, group, groupDomainTerms(group), tool.description.split(/\n|。/)[0]].join(' ')
+  )
+  const own = tool.unrealBox?.searchText
+  const body = terms(own ?? [tool.description, JSON.stringify(tool.parameters)].join(' '))
+  return {
+    tool,
+    group,
+    bytes: toolDefinitionBytes(tool),
+    frequencies: termCounts(body),
+    length: body.length,
+    head: termCounts(head),
+    headLength: head.length
+  }
 }
 
 /**
@@ -385,6 +346,112 @@ function pickGroups(
   }
 }
 
+interface Hit {
+  entry: Entry
+  score: number
+}
+
+/**
+ * 排序，只留得分大于 0 的。IDF 在传进来的 `pool` 里算。
+ *
+ * 两个字段各算一份 BM25 再相加：标题（工具名、组、领域词、说明第一句）和正文
+ * （说明全文、参数表）。2026-12-02 之前是把所有文字倒进一个袋子里，工具名重复四遍充当
+ * 加权。那样长说明里顺带提到的字和工具名里的字是同一个分量：「查看当前关卡名」
+ * 213 个工具都有分，`ue_get_current_level` 排第 10；「重启编辑器」`ue_restart_editor`
+ * 排第 7。标题字段短，命中它说明这个工具就是干这个的。
+ *
+ * 用真实会话里的 54 条查询回放（`toolSearchRealQueries.test.ts`）：要的工具定义直接
+ * 给到的比例 72.8% → 80.3%。两个字段权重相同，没有调过 —— 样本只有几十条，调出来的
+ * 小数是噪声。
+ *
+ * 整句恰好是一个工具名时给它一个压倒性的分：那是点名，不是检索。
+ */
+function rank(pool: Entry[], query: string): Hit[] {
+  const queryTerms = [...new Set(terms(query))]
+  if (!queryTerms.length) return []
+  const size = pool.length || 1
+  const field = (
+    counts: (entry: Entry) => Map<string, number>,
+    length: (entry: Entry) => number
+  ): ((entry: Entry) => number) => {
+    const average = pool.reduce((sum, entry) => sum + length(entry), 0) / size || 1
+    const documents = new Map(
+      queryTerms.map((term) => [term, pool.filter((entry) => counts(entry).has(term)).length])
+    )
+    return (entry) => {
+      let score = 0
+      for (const term of queryTerms) {
+        const tf = counts(entry).get(term) ?? 0
+        if (!tf) continue
+        const df = documents.get(term) ?? 0
+        const idf = Math.log(1 + (pool.length - df + 0.5) / (df + 0.5))
+        const weight = /^[\u3400-\u9fff]$/.test(term) ? 0.25 : 1
+        score +=
+          (weight * idf * (tf * 2.2)) / (tf + 1.2 * (0.25 + (0.75 * length(entry)) / average))
+      }
+      return score
+    }
+  }
+  const head = field(
+    (entry) => entry.head,
+    (entry) => entry.headLength
+  )
+  const body = field(
+    (entry) => entry.frequencies,
+    (entry) => entry.length
+  )
+  const exact = query.trim().toLowerCase()
+  return pool
+    .map((entry) => ({
+      entry,
+      score: (entry.tool.name.toLowerCase() === exact ? 10000 : 0) + head(entry) + body(entry)
+    }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score || a.entry.tool.name.localeCompare(b.entry.tool.name))
+}
+
+/** 一个猜错的工具名回几个相近的真名 */
+const SUGGESTIONS_PER_NAME = 3
+
+/**
+ * 能力目录：每个工具组有哪些工具。不加载任何东西。
+ *
+ * 默认一次给全，带工具名。原先一页 5 条、只有组名和个数：真实会话里模型空参数连翻
+ * 5 页（2026-09-16、11-07 各一次），翻完还是不知道组里有什么，只能再猜名字。
+ * 全量约两百个名字，比一次检索回的定义小得多。
+ *
+ * `under` 只列这个前缀下面的组，给 `namespace: 'ue'` 这种父目录用。
+ */
+function directoryListing(
+  allowed: Entry[],
+  offset: number,
+  limit: number | undefined,
+  under?: string
+): {
+  directories: { namespace: string; capabilities: string; tools: string[] }[]
+  nextOffset: number | null
+  hint: string
+} {
+  const groups = new Map<string, string[]>()
+  for (const entry of allowed) {
+    if (under && !entry.group.startsWith(`${under}.`)) continue
+    const bucket = groups.get(entry.group)
+    if (bucket) bucket.push(entry.tool.name)
+    else groups.set(entry.group, [entry.tool.name])
+  }
+  const directories = [...groups].sort(([a], [b]) => a.localeCompare(b))
+  const page = limit ?? directories.length
+  return {
+    directories: directories.slice(offset, offset + page).map(([id, tools]) => ({
+      namespace: id,
+      capabilities: groupDomainTerms(id) || id,
+      tools: tools.sort()
+    })),
+    nextOffset: offset + page < directories.length ? offset + page : null,
+    hint: '用 names 点名其中的工具，或用 query 搜索。'
+  }
+}
+
 /**
  * 截图和聚焦跟随场景操作，不单独制造一次发现往返。其余按领域/服务器聚合。
  *
@@ -445,8 +512,7 @@ const PREVIEW_PER_GROUP = 5
  * 组分数低于头名这个比例就不带上。
  *
  * 为什么要有这道线：`limit` 是上限不是配额，没有它就**每次都凑满**，
- * 而每多加载一组就多作废一次 prompt cache（约 1.25×P₀，见 `RESIDENT_TOOL_GROUPS`
- * 的算式）。凑一个不相关的组进来，代价比少搜一次大得多。
+ * 而每多加载一组就多作废一次 prompt cache（约 1.25×P₀）。凑一个不相关的组进来，代价比少搜一次大得多。
  *
  * 0.35 是拍的，还没有用评测集校准过 —— 现在也没有评测集可用。等那 223 条
  * (query, 组集合) 的标注落地之后，这个数应该按组级 recall 调，别凭手感改。
@@ -457,13 +523,16 @@ const GROUP_SCORE_FLOOR = 0.35
 const GROUP_PAGE = 3
 
 /**
- * 浏览目录一页几个**条目**。
+ * 固定清单模式下，`query` 一页贴几份完整定义、后面再跟几个只有名字和一句话的候选。
  *
- * 和 `GROUP_PAGE` 分开是因为两者数的东西不一样：那个数「加载几组」，有真金白银的
- * 缓存代价；这个只是列一张表，一条都不加载。拆组之后目录条目还变多了，而浏览目录
- * 正是排序失灵时的逃生口 —— 跟着 `GROUP_PAGE` 一起收窄，等于把逃生口也焊小了。
+ * 2026-12-02 之前按组回：头三个组、每组五份定义。真实会话的 54 条查询回放下来，
+ * 一次返回平均 32 KB，要的工具却常排在组内第六名之后，定义直接给到的只有 72.8%。
+ * 固定清单本来就不加载组，按组挑没有意义。改成按工具排名：前 5 个给定义，接着 20 个
+ * 给名字 —— 定义直接给到 80.3%，连候选算上 93.7%，一次返回 19 KB。
+ * 定义份数试过 8（83%，25 KB）：多 3 个点换 6 KB，不值；模型要更多可以传 `limit`。
  */
-const DIRECTORY_PAGE = 5
+const FIXED_DEFINITIONS = 5
+const FIXED_RELATED = 20
 
 const searchInput = z.object({
   query: z.string().trim().max(500).optional().describe('任务或能力，用中英文均可；精确工具名也可'),
@@ -476,7 +545,7 @@ const searchInput = z.object({
     .string()
     .trim()
     .optional()
-    .describe('限定目录，也接受父目录名。空参数查询可浏览目录；目录下按工具分页'),
+    .describe('限定目录，也接受父目录名。空参数查询列出全部目录；目录下按工具分页'),
   offset: z.number().int().min(0).max(100000).default(0).describe('下一页从返回的 nextOffset 继续'),
   limit: z
     .number()
@@ -484,18 +553,57 @@ const searchInput = z.object({
     .min(1)
     .max(8)
     .optional()
-    .describe('query 检索一页最多加载几个工具组（默认 3）；浏览目录时是几个条目（默认 5）')
+    .describe('query 一页的上限：加载模式是工具组数（默认 3），固定清单是定义份数（默认 5）')
 })
 
 export const TOOL_SEARCH_RULES = `
 <tool_search_beta>
-Common tools and host interaction tools are already loaded. For a task matching a skill, call load_skill first: it loads both the instructions and the authorized tool groups referenced there. read_skill_resource also loads groups referenced in that resource. Use those tools directly on the next response; no separate search is needed for successfully loaded groups.
+Only skill loaders, search_tools, host interaction tools and the basic local file and shell tools start loaded; everything else (web, browser and every engine tool) starts inside groups. For a task matching a skill, call load_skill first: it loads both the instructions and the authorized tool groups referenced there. read_skill_resource also loads groups referenced in that resource. Use those tools directly on the next response; no separate search is needed for successfully loaded groups.
 search_tools is the fallback when no skill matches or a needed group is still absent. Use an already loaded tool directly when it fits; search before deciding a capability is unavailable or writing a shell/Python workaround.
-Search with a short task description; use names for exact tool names from skills/history. An empty call lists capability directories; namespace and offset browse all entries without relying on ranking. Try another query or browse a directory if the first search misses.
-Tool names appearing in system instructions, skills or earlier messages describe workflows, not initial availability: your current list is the only authority on what you can call right now. Most domain tools (blueprint, material, widget, sequencer, PCG, content organizing, level editing and the writing side of scene editing) start inside groups and are absent until loaded. Load the matching skill or search by name. Never call a tool absent from the current list, including in the same batch as its loader.
+Search with a short task description; use names for exact tool names from skills/history. An empty call lists every capability directory with its tool names; namespace browses one directory without relying on ranking. Try another query or browse a directory if the first search misses.
+Tool names appearing in system instructions, skills or earlier messages describe workflows, not initial availability: your current list is the only authority on what you can call right now. Tools inside groups are absent until loaded. Load the matching skill or search by name. Never call a tool absent from the current list, including in the same batch as its loader.
 Loading adds original complete tool groups for the NEXT response. Definitions remain loaded across this conversation, restored from its surviving history, subject to current permissions and engine connectivity.
 Loaded groups are never evicted, and there is no cap on how many you may load: a cross-domain task should simply load every group it needs. All normal permissions, validation and execution rules still apply.
 </tool_search_beta>`
+
+/**
+ * 固定清单模式的规则。和上面那份的区别只有一件事：工具不「加载」进清单，
+ * 定义随结果回来，经 `call_tool` 调用。
+ */
+export const TOOL_SEARCH_FIXED_RULES = `
+<tool_search_beta>
+Your tool list stays the same for the whole conversation. Every capability not in it (web, browser and every engine tool) is reached through call_tool.
+For a task matching a skill, call load_skill first: its result ends with the full definitions (name, description, JSON schema of the arguments) of the tools the skill uses. read_skill_resource does the same for tools named in that resource. search_tools is the fallback: it returns full definitions of the best matching tools plus a related list naming further candidates, and names returns exact definitions for tool names seen in related, skills or earlier messages. Search before deciding a capability is unavailable or writing a shell/Python workaround.
+To use one of those tools, call call_tool with {"name": "<tool name>", "arguments": {...}} following its schema. A definition that appeared earlier in this conversation stays valid; you do not need to fetch it again. Tool names appearing in system instructions, skills or earlier messages are called the same way.
+Permissions, approval, validation and execution are exactly the same as calling the tool directly. When the arguments do not match, the error returns the tool's schema so you can fix them.
+</tool_search_beta>`
+
+export function toolSearchRules(fixed: boolean): string {
+  return fixed ? TOOL_SEARCH_FIXED_RULES : TOOL_SEARCH_RULES
+}
+
+/** 发给模型的一条完整工具定义，和放在请求顶层 tools 里的那份内容相同 */
+interface ToolDefinition {
+  name: string
+  description: string
+  parameters: unknown
+}
+
+function definitionOf(tool: UnrealAgentTool<never>): ToolDefinition {
+  return { name: tool.name, description: tool.description, parameters: tool.parameters }
+}
+
+const callToolInput = z.object({
+  name: z.string().trim().min(1).describe('要调用的工具名，取自技能、search_tools 或之前的消息'),
+  arguments: z
+    .record(z.string(), z.unknown())
+    .default({})
+    .describe('按该工具定义里的参数 schema 填写')
+})
+
+type CallResolution =
+  | { ok: true; tool: UnrealAgentTool<never>; args: unknown; rawArguments: unknown }
+  | { ok: false; error: string }
 
 export function createToolSearch(
   catalog: UnrealAgentTool<never>[],
@@ -505,44 +613,69 @@ export function createToolSearch(
    * `appSettingsManager` 的 `agentResidentTools`：没写的按内置清单走，
    * 所以以后调整内置常驻清单，没点过开关的用户会自动跟上。
    */
-  residentOverrides: Record<string, boolean> = {}
+  residentOverrides: Record<string, boolean> = {},
+  options: {
+    /**
+     * 固定清单：请求顶层的工具清单整场对话不变，搜到 / 技能点名的工具只回定义，
+     * 经 `call_tool` 转调。
+     *
+     * 为的是 prompt cache。加载模式每加载一组就换掉请求开头的 tools，前缀整段重写
+     * （约 1.25×P₀）；上下文到了几十万 token 时，一次加载的钱够常驻全部工具跑几百个请求。
+     * 固定清单下新定义落在对话末尾（工具结果里），前缀永远不动。
+     */
+    fixed?: boolean
+  } = {}
 ): {
   tool: UnrealAgentTool<never>
+  /** 固定清单模式才有 */
+  callTool?: UnrealAgentTool<never>
   getTools: () => UnrealAgentTool<never>[]
   loadFromSkill: (content: string) => ToolOutcome<LoadDetails>
   restore: (messages: AgentMessage[]) => void
+  /**
+   * 把一次 `call_tool` 还原成对真实工具的调用，给 before / after 钩子用：审批、熔断、
+   * 存档、经验都按真实工具名和参数走。不是 `call_tool` 原样返回；参数不对返回错误。
+   */
+  unwrap: <T extends BeforeToolCallContext | AfterToolCallContext>(
+    hookCtx: T
+  ) => { ok: true; ctx: T } | { ok: false; error: string }
+  /**
+   * 把 `call_tool` 的工具执行事件换成真实工具名和参数，别的事件原样返回。
+   * 界面卡片、目标模式、子任务写操作台账都按事件里的工具名认活，看到 `call_tool` 就认不出来
+   */
+  unwrapEvent: (event: AgentEvent) => AgentEvent
 } {
-  const entries = catalog.map((tool): Entry => {
-    const group = toolSearchGroup(tool)
-    const text = [
-      ...Array<string>(4).fill(tool.name),
-      tool.unrealBox.namespace,
-      group,
-      groupDomainTerms(group),
-      tool.description,
-      JSON.stringify(tool.parameters)
-    ].join(' ')
-    const tokens = terms(text)
-    const frequencies = new Map<string, number>()
-    for (const token of tokens) frequencies.set(token, (frequencies.get(token) ?? 0) + 1)
-    return { tool, group, bytes: toolDefinitionBytes(tool), frequencies, length: tokens.length }
-  })
+  const fixed = options.fixed === true
+  const entries = catalog.map(indexTool)
   const byName = new Map(entries.map((entry) => [entry.tool.name, entry]))
   const active = new Map<string, Entry>()
 
-  /**
-   * 这个工具此刻在不在常驻区。常驻的不进搜索加载区，也不占检索名额。
-   *
-   * 用 `entry.group` 而不是转手 `isDefaultResidentTool(entry.tool)` —— 后者会再算一遍
-   * `toolSearchGroup`，而 `Entry.group` 正是为了「算一次存下来」才存的。`getTools()`
-   * 每轮对每个工具调一次这里，`load()` 每组调两遍，白算之外还让同一个事实有了两条
-   * 来路。`isDefaultResidentTool` 留给设置页 —— 那条路径手上只有工具，没有 Entry。
-   */
+  /** 这个工具此刻在不在常驻区。常驻的不进搜索加载区，也不占检索名额。 */
   const isResident = (entry: Entry): boolean =>
-    ALWAYS_RESIDENT_TOOL_NAMES.has(entry.tool.name)
+    ALWAYS_RESIDENT_TOOL_NAMES.has(entry.tool.name) ||
+    // 固定清单下大结果存档时没法再「顺手加载」`result_query`，它从一开始就在
+    (fixed && entry.tool.name === 'result_query')
       ? true
-      : (residentOverrides[entry.tool.name] ??
-        (CORE_NAMES.has(entry.tool.name) || RESIDENT_TOOL_GROUPS.has(entry.group)))
+      : (residentOverrides[entry.tool.name] ?? DEFAULT_RESIDENT_NAMES.has(entry.tool.name))
+
+  /**
+   * 固定清单模式下，这一轮已经把定义发过一次的工具。再命中只回名字，不重复贴定义。
+   * agent 每条用户消息重建一次，所以跨轮会再发一遍 —— 上一轮的定义可能已被压进摘要。
+   */
+  const described = new Set<string>()
+  const describe = (selected: Entry[]): { definitions: ToolDefinition[]; seen: string[] } => {
+    const definitions: ToolDefinition[] = []
+    const seen: string[] = []
+    for (const entry of new Set(selected)) {
+      if (isResident(entry)) continue
+      if (described.has(entry.tool.name)) seen.push(entry.tool.name)
+      else {
+        described.add(entry.tool.name)
+        definitions.push(definitionOf(entry.tool))
+      }
+    }
+    return { definitions, seen }
+  }
 
   const allowedEntries = (): Entry[] =>
     available().flatMap((tool) => {
@@ -551,6 +684,15 @@ export function createToolSearch(
     })
 
   const load = (selected: Entry[], allowed: Entry[]): LoadResult => {
+    if (fixed) {
+      // 不进 `active`：清单不变。`loaded` 仍按「这些你现在用得上」回给模型
+      return {
+        addedToolNames: [],
+        details: { loadedToolNames: [], loadedGroups: [] },
+        loaded: selected,
+        hint: '定义见 definitions，用 call_tool 调用；seen 里的定义在本轮前文已给过。'
+      }
+    }
     const groups = [...new Set(selected.filter((entry) => !isResident(entry)).map((e) => e.group))]
     const added: Entry[] = []
     for (const group of groups) {
@@ -580,33 +722,22 @@ export function createToolSearch(
     namespace: 'core',
     risk: 'safe',
     concurrency: 'sequential',
-    description:
-      '技能未覆盖时发现并加载工具组。优先 load_skill，它会同时加载正文涉及的领域工具组。UE、盒子素材库、生成工具和第三方 MCP 都可检索。' +
-      'query 一次可加载多个相关工具组的完整定义（默认最多 3 组），跨领域任务写一句完整的任务描述即可，不必一组搜一次；' +
-      'names 精确定位，列几个就全加载；空参数浏览目录；namespace + offset 可逐页发现全部工具。' +
-      '首次没找到不等于没有能力，可改词、浏览目录再找。返回后下一轮才能调用新工具，执行权限不变。',
+    description: fixed
+      ? '技能未覆盖时查找工具，返回完整定义，用 call_tool 调用。优先 load_skill，它会同时给出正文用到的工具定义。UE、盒子素材库、生成工具和第三方 MCP 都可检索。' +
+        'query 返回最相关的几个工具的完整定义，related 是排在后面的候选名字，要用时用 names 取定义；' +
+        'query 里可以直接写工具名，中文任务带上英文关键词更准。' +
+        'names 按工具名取定义，列几个给几个，名字不对会回最接近的真名；空参数列出全部目录和工具名。' +
+        '首次没找到不等于没有能力，可改词、浏览目录再找。执行权限不变。'
+      : '技能未覆盖时发现并加载工具组。优先 load_skill，它会同时加载正文涉及的领域工具组。UE、盒子素材库、生成工具和第三方 MCP 都可检索。' +
+        'query 一次可加载多个相关工具组的完整定义（默认最多 3 组），跨领域任务写一句完整的任务描述即可，不必一组搜一次；' +
+        'query 里可以直接写工具名，中文任务带上英文关键词更准。' +
+        'names 精确定位，列几个就全加载，名字不对会回最接近的真名；空参数列出全部目录和工具名。' +
+        '首次没找到不等于没有能力，可改词、浏览目录再找。返回后下一轮才能调用新工具，执行权限不变。',
     input: searchInput,
     execute: async ({ query, names, namespace, offset, limit }) => {
       const allowed = allowedEntries()
       if (!query && !names?.length && !namespace) {
-        const counts = new Map<string, number>()
-        for (const entry of allowed) counts.set(entry.group, (counts.get(entry.group) ?? 0) + 1)
-        const directories = [...counts].sort(([a], [b]) => a.localeCompare(b))
-        // 目录页不跟着 query 的 3 走：那个 3 数的是「一次加载几个组」，
-        // 而这里数的是「一次看几个条目」。浏览目录是排序失灵时的逃生口，
-        // 拆组之后条目还变多了 —— 逃生口不该跟着变窄
-        const page = limit ?? DIRECTORY_PAGE
-        return {
-          text: JSON.stringify({
-            directories: directories.slice(offset, offset + page).map(([id, count]) => ({
-              namespace: id,
-              count,
-              capabilities: groupDomainTerms(id) || id
-            })),
-            nextOffset: offset + page < directories.length ? offset + page : null,
-            hint: '用 query 搜索，或指定 namespace 浏览并加载其中的工具。'
-          })
-        }
+        return { text: JSON.stringify(directoryListing(allowed, offset, limit)) }
       }
 
       /*
@@ -623,11 +754,26 @@ export function createToolSearch(
         (entry) =>
           !namespace || entry.group === namespace || entry.tool.unrealBox.namespace === namespace
       )
+      // 父目录本身不是组（`ue`）：列出它下面有哪些组，不加载。原先回一句「未命中」，
+      // 模型以为 UE 那一摊整个不存在（2026-10-10 的会话）
+      if (
+        namespace &&
+        !candidates.length &&
+        allowed.some((entry) => entry.group.startsWith(`${namespace}.`))
+      )
+        return { text: JSON.stringify(directoryListing(allowed, offset, limit, namespace)) }
       const missing: string[] = []
       /** 命中但已经常驻的工具。只用来回话，不占名额 —— 见下面那段 */
       const residentHits: { entry: Entry; score: number }[] = []
       /** query 路径按**组**分页；names 和浏览目录按工具，理由见 `selected` 那段 */
       let groupPaged = false
+      /** 查询里点了名的工具，见 query 分支 */
+      const pinned: Entry[] = []
+      /** 固定清单模式下 query 按工具排名取的这一页，和排在它后面的候选 */
+      let toolPaged: { selected: Entry[]; groupCount: number } | undefined
+      let related: Entry[] = []
+      /** 猜错的工具名各自最像的几个真名 */
+      let suggestions: { wanted: string; similar: { name: string; description: string }[] }[] = []
       if (names?.length) {
         const selected = new Map(candidates.map((entry) => [entry.tool.name, entry]))
         candidates = [...new Set(names)].flatMap((name) => {
@@ -635,35 +781,42 @@ export function createToolSearch(
           if (!entry) missing.push(name)
           return entry ? [entry] : []
         })
+        /*
+         * 猜错名字不能只回一句 missing。真实会话里模型报过 `list_projects`、
+         * `ue_create_level`、`widget_describe`：真名是 `project_list`、`ue_new_level`、
+         * `widget_get_hierarchy`，它拿到空结果后要么再猜一个，要么改写 Python。
+         * 把名字拆成词（连同它顺带写的 query）去排一次，回最像的几个真名。
+         */
+        const taken = new Set(candidates)
+        suggestions = missing.map((name) => ({
+          wanted: name,
+          similar: rank(
+            [...selected.values()].filter((entry) => !taken.has(entry)),
+            `${name.replace(/[_-]+/g, ' ')} ${query ?? ''}`
+          )
+            .slice(0, SUGGESTIONS_PER_NAME)
+            .map(({ entry }) => ({
+              name: entry.tool.name,
+              description: entry.tool.description.slice(0, 120)
+            }))
+        }))
       } else if (query) {
-        const queryTerms = [...new Set(terms(query))]
-        const averageLength =
-          candidates.reduce((sum, entry) => sum + entry.length, 0) / (candidates.length || 1)
-        const frequency = new Map(
-          queryTerms.map((term) => [
-            term,
-            candidates.filter((entry) => entry.frequencies.has(term)).length
-          ])
-        )
-        const scored = candidates
-          .map((entry) => {
-            let score = entry.tool.name.toLowerCase() === query.toLowerCase() ? 10000 : 0
-            for (const term of queryTerms) {
-              const tf = entry.frequencies.get(term) ?? 0
-              const idf = Math.log(
-                1 +
-                  (candidates.length - (frequency.get(term) ?? 0) + 0.5) /
-                    ((frequency.get(term) ?? 0) + 0.5)
-              )
-              const weight = /^[\u3400-\u9fff]$/.test(term) ? 0.25 : 1
-              score +=
-                (weight * idf * (tf * 2.2)) /
-                (tf + 1.2 * (0.25 + (0.75 * entry.length) / (averageLength || 1)))
-            }
-            return { entry, score }
-          })
-          .filter(({ score }) => score > 0)
-          .sort((a, b) => b.score - a.score || a.entry.tool.name.localeCompare(b.entry.tool.name))
+        /*
+         * 查询里写了真实工具名（带下划线的整词）就按点名处理：一定给，不参与排序。
+         * 真实会话里「ue_get_levels ue_screenshot 引擎场景」回的是 Blender 的截图工具 ——
+         * 名字被拆成 ue / get / levels 三个到处都有的词，和别的词一起稀释掉了。
+         */
+        const byCandidateName = new Map(candidates.map((entry) => [entry.tool.name, entry]))
+        const identifier = /[A-Za-z][A-Za-z0-9_-]*/g
+        for (const word of query.match(identifier) ?? []) {
+          const entry = word.includes('_') ? byCandidateName.get(word) : undefined
+          if (entry && !pinned.includes(entry)) pinned.push(entry)
+        }
+        const pinnedNames = new Set(pinned.map((entry) => entry.tool.name))
+        const rest = pinned.length
+          ? query.replace(identifier, (word) => (pinnedNames.has(word) ? ' ' : word))
+          : query
+        const scored = rank(candidates, rest)
         /*
          * **\u5e38\u9a7b\u5de5\u5177\u4e0d\u5360\u540d\u989d\uff0c\u4e5f\u4e0d\u5f53\u5206\u6bcd\u3002**
          *
@@ -677,15 +830,37 @@ export function createToolSearch(
          * \u547d\u4e2d\u7684\u5e38\u9a7b\u5de5\u5177\u4ecd\u7136\u56de\u5728 `loaded` \u91cc\uff08\u9644\u5728\u6298\u53e0\u7ec4\u540e\u9762\uff09\uff0c\u56e0\u4e3a\u300c\u4f60\u5df2\u7ecf\u6709
          * \u8fd9\u4e2a\u4e86\u300d\u662f\u6a21\u578b\u9700\u8981\u77e5\u9053\u7684\u4e8b\uff1b\u53ea\u662f\u5b83\u4e0d\u53c2\u4e0e\u5206\u7ec4\u3001\u4e0d\u5360\u540d\u989d\u3001\u4e0d\u8bbe\u5730\u677f\u3002
          */
-        const foldable: { entry: Entry; score: number }[] = []
+        const foldable: Hit[] = []
         for (const hit of scored) (isResident(hit.entry) ? residentHits : foldable).push(hit)
-        const best = new Map<string, number>()
-        for (const { entry, score } of foldable)
-          if (!best.has(entry.group)) best.set(entry.group, score)
-        const top = Math.max(0, ...best.values())
-        candidates = foldable
-          .filter(({ entry }) => (best.get(entry.group) ?? 0) >= top * GROUP_SCORE_FLOOR)
-          .map(({ entry }) => entry)
+        if (fixed) {
+          // 按工具排名分页，理由见 `FIXED_DEFINITIONS`
+          const ordered = foldable.filter((hit) => !pinned.includes(hit.entry))
+          const size = limit ?? FIXED_DEFINITIONS
+          const pageHits = ordered.slice(offset, offset + size)
+          toolPaged = {
+            selected: pageHits.map((hit) => hit.entry),
+            groupCount: ordered.length
+          }
+          related = ordered
+            .slice(offset + size, offset + size + FIXED_RELATED)
+            .map((hit) => hit.entry)
+          // 常驻工具只报排得进这一页的。单字也算命中，不设这道线的话几乎每个常驻工具
+          // 都会出现在 alreadyInList 里
+          const floor = pageHits.length ? pageHits[pageHits.length - 1].score : 0
+          const kept = residentHits.filter((hit) => hit.score >= floor)
+          residentHits.splice(0, residentHits.length, ...kept)
+        } else {
+          const best = new Map<string, number>()
+          for (const { entry, score } of foldable)
+            if (!best.has(entry.group)) best.set(entry.group, score)
+          const top = Math.max(0, ...best.values())
+          candidates = foldable
+            .filter(({ entry }) => (best.get(entry.group) ?? 0) >= top * GROUP_SCORE_FLOOR)
+            .map(({ entry }) => entry)
+          // 常驻工具过同一道线，理由同上面固定清单那段
+          const kept = residentHits.filter((hit) => hit.score >= top * GROUP_SCORE_FLOOR)
+          residentHits.splice(0, residentHits.length, ...kept)
+        }
         groupPaged = true
       } else candidates.sort((a, b) => a.tool.name.localeCompare(b.tool.name))
 
@@ -698,9 +873,18 @@ export function createToolSearch(
        * \u800c\u771f\u5b9e\u8f6e\u6b21\u91cc **44% \u9700\u8981 \u22652 \u4e2a\u7ec4\u300113% \u9700\u8981 \u22654 \u4e2a**\uff0ctrace \u91cc\u5df2\u7ecf\u80fd\u770b\u5230
        * \u4e00\u6b21\u4efb\u52a1\u8fde\u53d1 5~9 \u6b21\u641c\u7d22\u3001\u4e00\u6b21\u6361\u4e00\u4e2a\u7ec4\u3002\u5176\u4f59\u4e24\u79cd\u89c1\u4e0b\u9762\u5404\u81ea\u90a3\u884c\u3002
        */
-      const page = limit ?? GROUP_PAGE
-      const paged = groupPaged
-        ? pickGroups(candidates, offset, page)
+      const page = limit ?? (toolPaged ? FIXED_DEFINITIONS : GROUP_PAGE)
+      const ranked = toolPaged ?? (groupPaged ? pickGroups(candidates, offset, page) : undefined)
+      for (const entry of pinned)
+        if (isResident(entry) && !residentHits.some((hit) => hit.entry === entry))
+          residentHits.push({ entry, score: 0 })
+      const paged = ranked
+        ? {
+            selected: [
+              ...new Set([...pinned.filter((entry) => !isResident(entry)), ...ranked.selected])
+            ],
+            groupCount: ranked.groupCount
+          }
         : // names 全要，不分页：精确点名不是检索结果，截断只会无声丢掉后面几个
           // （旧默认 `limit` 是 5，报 8 个名字就哑掉 3 个，返回里还什么都不说）
           names?.length
@@ -711,7 +895,41 @@ export function createToolSearch(
       // 的分组（`load` 自己会把常驻的滤掉），所以既不占名额也不作废缓存
       const selected = [...paged.selected, ...residentHits.map(({ entry }) => entry)]
       const outcome = load(selected, allowed)
+      const missHint = suggestions.some((item) => item.similar.length)
+        ? 'missing 里的名字不存在，suggestions 是最接近的真实工具，用 names 取。'
+        : ''
+      const withSuggestions = suggestions.length ? { suggestions } : {}
       const nextOffset = offset + page < paged.groupCount ? offset + page : null
+      if (fixed) {
+        const { definitions, seen } = describe(paged.selected)
+        return {
+          details: { toolSearch: outcome.details },
+          text: JSON.stringify({
+            definitions,
+            seen,
+            ...(related.length
+              ? {
+                  related: related.map((entry) => ({
+                    name: entry.tool.name,
+                    description: entry.tool.description.split(/\n|。/)[0].slice(0, 100)
+                  }))
+                }
+              : {}),
+            alreadyInList: residentHits.map(({ entry }) => entry.tool.name),
+            missing,
+            ...withSuggestions,
+            nextOffset,
+            hint: paged.selected.length
+              ? outcome.hint +
+                (related.length ? 'related 是排在后面的候选，要用时用 names 取定义。' : '') +
+                missHint
+              : residentHits.length
+                ? '命中的工具已经在你的清单里，直接调用即可。要别的能力就换关键词或浏览目录。'
+                : missHint ||
+                  '未命中。换关键词、用精确 names，或空参数浏览目录后按 namespace 查找。'
+          })
+        }
+      }
       return {
         details: { toolSearch: outcome.details },
         text: JSON.stringify({
@@ -720,33 +938,156 @@ export function createToolSearch(
             description: entry.tool.description.slice(0, 180)
           })),
           missing,
+          ...withSuggestions,
           addedToolNames: outcome.addedToolNames,
           loadedGroups: outcome.details.loadedGroups,
           nextOffset,
           hint: paged.selected.length
-            ? outcome.hint
+            ? outcome.hint + missHint
             : residentHits.length
               ? // 这句不能说成「未命中」：命中的工具此刻就在清单里，再搜一次
                 // 还是这个结果。09-11 那轮的连发搜索就是这么来的
                 '命中的工具已经在你的清单里，直接调用即可。要别的能力就换关键词或浏览目录。'
-              : '未命中。换关键词、用精确 names，或空参数浏览目录后按 namespace 查找。'
+              : missHint || '未命中。换关键词、用精确 names，或空参数浏览目录后按 namespace 查找。'
         })
       }
     }
   }) as unknown as UnrealAgentTool<never>
 
+  /**
+   * `call_tool` 的参数 → 真实工具和校验过的参数。
+   *
+   * 只认 `available()` 里的工具：权限过滤和引擎连没连跟直接调用一致，不能凭名字
+   * 取回被禁的工具。校验走 pi 自己那一套（`prepareArguments` + `validateToolArguments`），
+   * 和直接调用时模型拿到的报错一样；报错后面附上 schema，模型一次就能改对。
+   */
+  const resolveCall = (params: unknown): CallResolution => {
+    const parsed = callToolInput.safeParse(params)
+    if (!parsed.success) return { ok: false, error: `call_tool 参数不对：${parsed.error.message}` }
+    const { name, arguments: rawArguments } = parsed.data
+    if (name === CALL_TOOL_NAME) return { ok: false, error: 'call_tool 不能调用它自己。' }
+    const target = allowedEntries().find((entry) => entry.tool.name === name)?.tool
+    if (!target) {
+      return {
+        ok: false,
+        error: `没有可用的工具 ${name}（不存在、被禁用，或要连上引擎才能用）。用 search_tools 查找。`
+      }
+    }
+    try {
+      const prepared = target.prepareArguments
+        ? target.prepareArguments(rawArguments)
+        : rawArguments
+      const args = validateToolArguments(target, {
+        type: 'toolCall',
+        id: 'call_tool',
+        name,
+        arguments: prepared as never
+      })
+      return { ok: true, tool: target, args, rawArguments }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return {
+        ok: false,
+        error: `${name} 的参数不对：${message}\n参数 schema：${JSON.stringify(target.parameters)}`
+      }
+    }
+  }
+
+  /** `call_tool` 这次调用转给了哪个工具。开始事件记下，结束事件删掉（见 `unwrapEvent`） */
+  const unwrappedNames = new Map<string, string>()
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null
+
+  const callTool = fixed
+    ? ({
+        name: CALL_TOOL_NAME,
+        label: CALL_TOOL_NAME,
+        description:
+          '调用不在清单里的工具。name 是工具名，arguments 按该工具定义里的 schema 填。' +
+          '定义从 load_skill、read_skill_resource 或 search_tools 的结果里拿；权限和审批与直接调用相同。',
+        parameters: toToolSchema(callToolInput),
+        /*
+         * 顺序执行。pi 按工具名判断一批调用能不能并发，它看到的只有 `call_tool`，
+         * 分不出里面是只读查询还是改同一份资产的写操作 —— 只能按最保守的来。
+         */
+        executionMode: 'sequential',
+        execute: async (
+          toolCallId: string,
+          params: unknown,
+          signal?: AbortSignal,
+          onUpdate?: (partial: AgentToolResult<unknown>) => void
+        ) => {
+          const resolved = resolveCall(params)
+          // pi 以抛异常判定失败，见 defineTool 的 ToolFailure
+          if (!resolved.ok) throw new Error(resolved.error)
+          return resolved.tool.execute(toolCallId, resolved.args as never, signal, onUpdate)
+        },
+        unrealBox: {
+          namespace: 'core',
+          // 声明成最坏情况，按这次转调的目标降下来。没走 `unwrap` 的地方（子任务写操作
+          // 台账、目标复核读原样事件）用 `effectiveRisk` 也能算出真实风险
+          risk: 'destructive',
+          riskFor: (params: unknown) => {
+            const resolved = resolveCall(params)
+            return resolved.ok
+              ? effectiveRisk(resolved.tool.unrealBox, resolved.args)
+              : 'destructive'
+          }
+        }
+      } as unknown as UnrealAgentTool<never>)
+    : undefined
+
   return {
     tool,
+    ...(callTool ? { callTool } : {}),
     getTools: () => {
       const allowed = allowedEntries()
       const names = new Set(allowed.map((entry) => entry.tool.name))
       return [
         tool,
+        ...(callTool ? [callTool] : []),
         ...allowed.filter((entry) => isResident(entry)).map((entry) => entry.tool),
         ...[...active.values()]
           .filter((entry) => names.has(entry.tool.name))
           .map((entry) => entry.tool)
       ]
+    },
+    unwrapEvent: (event) => {
+      if (!callTool) return event
+      if (event.type === 'tool_execution_start') {
+        if (event.toolName !== CALL_TOOL_NAME) return event
+        const parsed = callToolInput.safeParse(event.args)
+        if (!parsed.success) return event
+        unwrappedNames.set(event.toolCallId, parsed.data.name)
+        return { ...event, toolName: parsed.data.name, args: parsed.data.arguments }
+      }
+      if (event.type === 'tool_execution_update' || event.type === 'tool_execution_end') {
+        const name = unwrappedNames.get(event.toolCallId)
+        if (!name || event.toolName !== CALL_TOOL_NAME) return event
+        if (event.type === 'tool_execution_end') unwrappedNames.delete(event.toolCallId)
+        return event.type === 'tool_execution_update' && isRecord(event.args)
+          ? { ...event, toolName: name, args: event.args.arguments }
+          : { ...event, toolName: name }
+      }
+      return event
+    },
+    unwrap: (hookCtx) => {
+      if (!callTool || hookCtx.toolCall.name !== CALL_TOOL_NAME) return { ok: true, ctx: hookCtx }
+      const resolved = resolveCall(hookCtx.toolCall.arguments)
+      if (!resolved.ok) return resolved
+      return {
+        ok: true,
+        ctx: {
+          ...hookCtx,
+          // id 不变：审批弹窗、界面卡片、工具结果都按 id 对上这一次调用
+          toolCall: {
+            ...hookCtx.toolCall,
+            name: resolved.tool.name,
+            arguments: resolved.rawArguments as typeof hookCtx.toolCall.arguments
+          },
+          args: resolved.args
+        }
+      }
     },
     loadFromSkill: (content) => {
       const mentioned = new Set(content.match(/[a-zA-Z][a-zA-Z0-9_-]*/g) ?? [])
@@ -756,6 +1097,19 @@ export function createToolSearch(
         allowed.filter((entry) => entry.tool.name === name)
       )
       const outcome = load(selected, allowed)
+      if (fixed) {
+        const { definitions, seen } = describe(selected)
+        return {
+          details: outcome.details,
+          text: JSON.stringify({
+            definitions,
+            seen,
+            hint: selected.length
+              ? '技能用到的工具定义见 definitions，用 call_tool 调用；seen 里的定义在本轮前文已给过。'
+              : '正文未引用当前可用的工具名；若任务仍需要其他能力，可用 search_tools 查找。'
+          })
+        }
+      }
       return {
         details: outcome.details,
         text: JSON.stringify({
@@ -768,6 +1122,9 @@ export function createToolSearch(
       }
     },
     restore: (messages) => {
+      // 固定清单下没有「已加载」这回事：历史里的加载记录（包括切换模式之前的老会话）
+      // 恢复了就会把清单撑大，那正是这个模式要避免的。那些工具照样能经 call_tool 调
+      if (fixed) return
       // 只回放真实工具结果；删消息/分支自然只恢复保留下来的加载点，不另存可漂移的全局状态。
       const attempted = new Set<string>()
       for (const message of messages) {

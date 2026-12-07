@@ -18,6 +18,7 @@ process.env.UV_THREADPOOL_SIZE = '16'
 import { app, BrowserWindow, dialog, ipcMain, Tray, Menu, protocol, screen } from 'electron'
 import { handleTeamDeepLink, teamDeepLinkFromArgv } from './ipc/team'
 import { handleShareDeepLink } from './ipc/share'
+import { handleProviderDeepLink } from './ai/providerLink'
 import { join } from 'path'
 import os from 'os'
 import { existsSync, readdirSync } from 'fs'
@@ -48,7 +49,7 @@ import { initializeDockIcon } from './dockIcon'
 import { appSettingsManager } from './appSettingsManager'
 import { mt } from './i18n'
 import { startTrayMenuController } from './tray/trayController'
-import { countActiveSessionOperations } from './ipc/agentV3'
+import { countActiveSessionOperations } from './ipc/agentV3Runs'
 import { serviceManager, logger } from './services'
 import { initializeApp } from './init'
 import { spotlightManager } from './spotlightManager'
@@ -400,7 +401,13 @@ function setupSingleInstanceLock(): boolean {
     // 邀请链接「用虚幻盒子打开」：unrealbox://join?… 作为第二实例的参数进来
     // 共享技能「装到盒子」：unrealbox://install-skill?id=…，同一个协议，先认它
     const teamLink = teamDeepLinkFromArgv(argv)
-    if (teamLink && (handleShareDeepLink(teamLink) || handleTeamDeepLink(teamLink))) return
+    if (
+      teamLink &&
+      (handleShareDeepLink(teamLink) ||
+        handleProviderDeepLink(teamLink) ||
+        handleTeamDeepLink(teamLink))
+    )
+      return
     // 找到主窗口。判据在 appWindows.ts —— 那里会先把 Agent 浏览器窗口
     // （1280×820，正好落在这条尺寸判据里）摘出去，否则用户双击图标
     // 唤起的会是一个网页
@@ -446,11 +453,9 @@ function setupSingleInstanceLock(): boolean {
 // 两个 flag 必须写在**同一个**开关里：同名开关追加两次，后一次会覆盖前一次，
 // 以前分两行写，--max-old-space-size 实际上从来没生效过。
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=8192 --expose-gc')
-// 同时设置 NODE_OPTIONS 环境变量作为后备（影响子进程和某些 Electron 版本的主进程）
-if (!process.env.NODE_OPTIONS?.includes('max-old-space-size')) {
-  process.env.NODE_OPTIONS =
-    `${process.env.NODE_OPTIONS || ''} --max-old-space-size=8192 --expose-gc`.trim()
-}
+// 不要往 process.env.NODE_OPTIONS 里写东西：主进程此时早已启动，写了只会被盒子拉起的
+// 子进程继承。UE 编辑器里内嵌 libnode 的插件（Puerts Node 分支）读到 --expose-gc 会初始化
+// 失败并崩溃（issue #87）。
 
 // 仅在显式配置合法端口时启用远程调试，正式包默认关闭。
 if (remoteDebuggingPort && /^\d{2,5}$/.test(remoteDebuggingPort)) {
@@ -492,7 +497,11 @@ if (process.platform === 'darwin' && shouldInitializeApp) {
   app.on('open-url', (event, url) => {
     if (!/^unrealbox:\/\//i.test(url)) return
     event.preventDefault()
-    void app.whenReady().then(() => handleShareDeepLink(url) || handleTeamDeepLink(url))
+    void app
+      .whenReady()
+      .then(
+        () => handleShareDeepLink(url) || handleProviderDeepLink(url) || handleTeamDeepLink(url)
+      )
   })
 }
 
@@ -527,6 +536,16 @@ protocol.registerSchemesAsPrivileged([
       secure: true,
       supportFetchAPI: true,
       corsEnabled: true
+    }
+  },
+  {
+    // 内置浏览器里看本机文件，只装在浏览器分区上（src/main/services/agentBrowser/localFiles.ts）
+    scheme: 'uebox-file',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true
     }
   }
 ])
@@ -676,6 +695,11 @@ appReady?.then(async () => {
     registerAllIPC(setAppIconTheme)
     logger.info('IPC处理函数注册完成')
 
+    // 远程控制：默认关，开着的话随应用一起起来。express 只在这里动态拉进来
+    void import('./remote')
+      .then((module) => module.initRemoteAccess())
+      .catch((e) => logger.warn('[Remote] 初始化失败:', e))
+
     // 用户上次开着「对外暴露虚幻引擎能力」的话，随盒子一起拉起来。
     //
     // 外部客户端（Claude Code / Cursor）的 MCP 配置写在它们自己的磁盘上，
@@ -685,6 +709,10 @@ appReady?.then(async () => {
       const { autoStartMcpServer, mcpSessionSource } = await import('./agent-v3/capabilities/mcp')
       await autoStartMcpServer(() => mcpSessionSource)
     })().catch((e) => logger.warn('[MCP-Server] 自动启动失败:', e))
+
+    void import('./agent-v3/capabilities/idleManagement')
+      .then(({ startIdleChecks }) => startIdleChecks())
+      .catch((error) => logger.warn('[Idle] Startup failed', error))
 
     installOfflineNetworkPolicy({ enforce: false })
 
@@ -730,7 +758,8 @@ appReady?.then(async () => {
     if (app.isPackaged && !app.isDefaultProtocolClient('unrealbox'))
       app.setAsDefaultProtocolClient('unrealbox')
     const coldTeamLink = teamDeepLinkFromArgv(process.argv)
-    if (coldTeamLink && !handleShareDeepLink(coldTeamLink)) handleTeamDeepLink(coldTeamLink)
+    if (coldTeamLink && !handleShareDeepLink(coldTeamLink) && !handleProviderDeepLink(coldTeamLink))
+      handleTeamDeepLink(coldTeamLink)
     // 加入过团队的：托盘连上通知流（问他改完没、通过 / 打回、冻结……）。没加入过就什么都不做
     setTimeout(() => {
       void import('./libraryV3')
@@ -799,6 +828,12 @@ app.on('will-quit', async () => {
     await shutdownMcp()
     await stopMcpServer()
     logger.info('MCP 连接与对外服务已停止')
+    // 操作电脑的驱动同样是子进程
+    await import('./agent-v3/capabilities/computerUse')
+      .then((module) => module.shutdownComputerUse())
+      .catch(() => undefined)
+
+    await import('./remote').then((module) => module.shutdownRemoteAccess()).catch(() => undefined)
 
     // 清理 Spotlight 和 MiniChat
     spotlightManager.cleanup()

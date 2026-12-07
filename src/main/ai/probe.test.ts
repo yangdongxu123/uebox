@@ -181,6 +181,149 @@ describe('testProvider 的探测方式', () => {
     expect(called, '不该发出任何请求').toBe(false)
   })
 
+  it('anthropic-messages 协议从 /v1/models 拉模型列表', async () => {
+    const urls: string[] = []
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      urls.push(String(url))
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: 'claude-b' }, { id: 'claude-a' }] })
+      }
+    }) as unknown as typeof fetch
+
+    for (const baseUrl of ['https://token.uebox.ai', 'https://token.uebox.ai/v1/']) {
+      const result = await listRemoteModels({
+        ...providerWith([], 'chat'),
+        protocol: 'anthropic-messages',
+        baseUrl
+      })
+      expect(result).toEqual({
+        ok: true,
+        models: [
+          { id: 'claude-a', supportsTools: true, supportsVision: true },
+          { id: 'claude-b', supportsTools: true, supportsVision: true }
+        ]
+      })
+    }
+    expect(urls).toEqual([
+      'https://token.uebox.ai/v1/models?limit=1000',
+      'https://token.uebox.ai/v1/models?limit=1000'
+    ])
+  })
+
+  it('中转站带 box_spec 的模型按规格勾视觉、推理、填上下文；不带的勾工具和视觉', async () => {
+    globalThis.fetch = (async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: [
+          { id: 'plain-model' },
+          {
+            id: 'deepseek-flash',
+            box_spec: {
+              model: 'deepseek-flash',
+              display_name: 'deepseek-flash',
+              context_window: 1048576,
+              max_output_tokens: 393216,
+              supports_vision: true,
+              supports_video: false,
+              supports_tools: true,
+              supports_reasoning: true,
+              reasoning_efforts: ['low', 'high', 'max'],
+              structured_output: 'json-object'
+            }
+          }
+        ]
+      })
+    })) as unknown as typeof fetch
+
+    expect(await listRemoteModels(providerWith([], 'chat'))).toEqual({
+      ok: true,
+      models: [
+        {
+          id: 'deepseek-flash',
+          supportsVision: true,
+          supportsVideo: false,
+          supportsTools: true,
+          supportsReasoning: true,
+          contextWindow: 1048576,
+          maxOutputTokens: 393216,
+          structuredOutputApi: 'json-object',
+          thinkingLevelMap: {
+            minimal: null,
+            low: 'low',
+            medium: null,
+            high: 'high',
+            xhigh: null,
+            max: 'max'
+          }
+        },
+        { id: 'plain-model', supportsTools: true, supportsVision: true }
+      ]
+    })
+  })
+
+  it('anthropic-messages 两种鉴权都拉不到时让用户手填', async () => {
+    let calls = 0
+    globalThis.fetch = (async () => {
+      calls++
+      return { ok: false, status: 404, json: async () => ({}) }
+    }) as unknown as typeof fetch
+
+    const result = await listRemoteModels({
+      ...providerWith([], 'chat'),
+      protocol: 'anthropic-messages',
+      baseUrl: 'https://example.com'
+    })
+    expect(result).toEqual({ ok: false, error: { code: 'listUnsupportedProtocol' } })
+    expect(calls).toBe(2)
+  })
+
+  describe('一键导入只留用途对得上的模型（#15）', () => {
+    const MIXED = [
+      { id: 'qwen3-max' },
+      { id: 'Qwen/Qwen-Image' },
+      { id: 'Kwai-Kolors/Kolors' },
+      { id: 'BAAI/bge-m3' },
+      { id: 'BAAI/bge-reranker-v2-m3' },
+      { id: 'relay-chat', supported_endpoint_types: ['openai'] },
+      { id: 'relay-draw', supported_endpoint_types: ['image-generation'] }
+    ]
+    const ids = async (kind: ProviderConfig['kind']): Promise<string[]> => {
+      globalThis.fetch = (async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ data: MIXED })
+      })) as unknown as typeof fetch
+      const result = await listRemoteModels(providerWith([], kind))
+      return result.ok ? result.models.map((model) => model.id) : []
+    }
+
+    it('对话来源不收生图、向量、重排模型', async () => {
+      expect(await ids('chat')).toEqual(['qwen3-max', 'relay-chat'])
+    })
+
+    it('生图、向量、重排来源只留认得出的那类', async () => {
+      expect(await ids('image')).toEqual(['Kwai-Kolors/Kolors', 'Qwen/Qwen-Image', 'relay-draw'])
+      expect(await ids('embedding')).toEqual(['BAAI/bge-m3'])
+      expect(await ids('rerank')).toEqual(['BAAI/bge-reranker-v2-m3'])
+    })
+
+    it('生图来源一个都认不出时整张表照旧给出', async () => {
+      globalThis.fetch = (async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: 'house-model-b' }, { id: 'house-model-a' }] })
+      })) as unknown as typeof fetch
+      const result = await listRemoteModels(providerWith([], 'image'))
+      expect(result.ok && result.models.map((model) => model.id)).toEqual([
+        'house-model-a',
+        'house-model-b'
+      ])
+    })
+  })
+
   it('用途是向量化的 Provider 打 /embeddings，不带末尾双斜杠', async () => {
     const urls: string[] = []
     stubEmbeddings(urls)

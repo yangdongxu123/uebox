@@ -1,5 +1,6 @@
 import type {
   BrowserGroupState,
+  BrowserCommand,
   BrowserTabCommand,
   BrowserNavigationState,
   BrowserToolbarAction
@@ -20,14 +21,25 @@ import {
   type TrayAction,
   type TrayRecentSession
 } from '../shared/trayActions'
+import type { CapabilityKind, IdleAction } from '../shared/capabilityIdle'
 import type { AgentTurnUsage } from '../shared/agentUsage'
 import type { AgentReviewTarget } from '../shared/agentReview'
 import type { SideQuestionContext } from '../shared/sideQuestion'
 import type { ChatSyncPatch } from '../shared/chatWindowSync'
+import type { PmResponse } from '../shared/pmContract'
+import type { ChatSearchSessionResult } from '../shared/chatSearch'
 import type { EditorSnapshot, MiniChatInitialMessage } from '../shared/editorSnapshot'
 import type { SpotlightAction, SpotlightSearchResponse } from '../shared/spotlight'
 import type { NotebookContextLevel } from '../shared/notebookContext'
 import type { RealtimeEchoGuard } from '../shared/realtimeEchoGuard'
+/**
+ * 命名规则保存的载荷。**只取类型**（`import type` 在编译期就被整条擦掉，
+ * 预加载包里不会出现主进程代码），这样桥这一侧和主进程的 handler 说的是同一个形状。
+ *
+ * `index.d.ts` 里另有一份同形的全局声明给渲染侧 —— tsc 会忽略和 `index.ts`
+ * 同名的 `.d.ts`，所以那一份在这里取不到，只能各写一次。
+ */
+import type { NamingRulesSavePayload } from '../main/utils/namingRulesConfig'
 
 /**
  * `ws:status` / `ws:status-changed` 送过来的那个对象。
@@ -40,6 +52,7 @@ interface BridgeStatusPayload {
   port: number
   startedAt?: number
   startError?: string
+  startErrorCode?: 'EADDRINUSE' | 'EACCES' | 'UNKNOWN'
 }
 
 type RendererListener = (event: unknown, ...args: any[]) => void
@@ -58,7 +71,7 @@ aigc:importLocalModel aigc:save3DModelFromUrls aigc:update3DModelFolderName app:
 backup:create backup:delete backup:getConfig backup:list backup:restore backup:setConfig backup:stats
 clouddrive:downloadFile db:assetFolder:search db:assetSearch:engineFacet db:assetSearch:search db:settings:get db:settings:set db:shortcut:getAll db:shortcut:resetAll db:shortcut:update
 diagnostics:abandon-import diagnostics:dismiss-import-recovery diagnostics:list-import-recovery diagnostics:resume-import dialog:saveFile dialog:savePdfFromHtml dialog:showSaveDialog file:execute fs:writeFile
-image:deleteTask image:getActiveTasks image:getHistory image:startGeneration legacy:import-blueprints legacy:scan-db legacy:select-db
+image:deleteTask image:getActiveTasks image:getHistory image:startGeneration legacy:import-blueprints legacy:read-all-nodes legacy:scan-db legacy:select-db
 assetNote:create assetNote:delete assetNote:getById assetNote:saveImage assetNote:saveVideo assetNote:search assetNote:update
 note:create note:delete note:getById note:list note:saveImage note:saveVideo note:search note:update notebook:infographic:saveLocal
 notebook:outputs:read notebook:outputs:remove notebook:outputs:write
@@ -126,6 +139,8 @@ const GENERIC_EVENT_CHANNELS = new Set([
   'agent-v3:auto-resume',
   // 模型请求卡住、网关已自动重发。不说一声的话最后一张卡片一直转圈，看着像死机
   'agent-v3:model-retry',
+  // 用户选的思考档位被服务商拒了，已改用更低的一档。不说的话用户以为还在按原来那档跑
+  'agent-v3:thinking-downgraded',
   // agent 反问用户。界面在时间线上长一张选项卡片，用户点完经 question-reply 回传
   'agent-v3:question-required',
   // 这条内核 session **真的**空出来了（锁放了、run 摘了）。界面上排队的跟进消息等的是
@@ -140,6 +155,8 @@ const GENERIC_EVENT_CHANNELS = new Set([
   'agent-v3:runs-elsewhere',
   // 提问卡片在别的窗口里答过了，发起窗口要把自己那张也收成只读
   'agent-v3:question-settled',
+  // 有人开始答提问卡片了，倒计时撤掉。答题的窗口可能不是发起窗口
+  'agent-v3:question-held',
   'agent-v3:start',
   'agent-v3:stopped',
   'agent-v3:step',
@@ -152,6 +169,8 @@ const GENERIC_EVENT_CHANNELS = new Set([
   'agent-v3:user-message',
   // Agent 浏览器的开关状态。嵌入模式下助手页面据此决定要不要给它留位置
   'agent-browser:state',
+  // 焦点在网页里按了 Ctrl+L / Ctrl+F：主进程让面板打开地址栏或查找条
+  'agent-browser:ui',
   'app:blur-active-element',
   'asset:repairVaultThumbnailsProgress',
   'chat-sessions:refresh',
@@ -1399,6 +1418,18 @@ const api = {
       error?: string
       code?: string
     }> => ipcRenderer.invoke('agent-browser:open-url', sessionId, address),
+    /** 焦点在面板上时按的浏览器快捷键 */
+    command: (
+      sessionId: string,
+      command: BrowserCommand
+    ): Promise<{ success: boolean; data: null; error?: string; code?: string }> =>
+      ipcRenderer.invoke('agent-browser:command', sessionId, command),
+    /** 页内查找，传 null 收起 */
+    find: (
+      sessionId: string,
+      query: { text: string; forward?: boolean; findNext?: boolean } | null
+    ): Promise<{ success: boolean; data: null; error?: string; code?: string }> =>
+      ipcRenderer.invoke('agent-browser:find', sessionId, query),
     /** 报告嵌入面板的位置；传 null 表示此刻不该显示 */
     setBounds: (
       bounds: { x: number; y: number; width: number; height: number } | null,
@@ -1528,6 +1559,9 @@ const api = {
     externalTeams: () => ipcRenderer.invoke('agent-v3:external-teams'),
     teamTaskReopen: (args: { sessionId: string; taskId: string }) =>
       ipcRenderer.invoke('agent-v3:team-task-reopen', args),
+    /** 项目经理模式：甲方在确认单、阶段成果卡片上点的按钮 */
+    pmRespond: (args: { sessionId: string; response: PmResponse }) =>
+      ipcRenderer.invoke('agent-v3:pm-respond', args),
     teamJobReopen: (args: { sessionId: string; jobId: string }) =>
       ipcRenderer.invoke('agent-v3:team-job-reopen', args),
     teamMemberModel: (args: {
@@ -1536,6 +1570,8 @@ const api = {
       providerId: string
       modelId: string
     }) => ipcRenderer.invoke('agent-v3:team-member-model', args),
+    teamMemberThinking: (args: { sessionId: string; name: string; level: string | null }) =>
+      ipcRenderer.invoke('agent-v3:team-member-thinking', args),
     teamMemberDismiss: (args: { sessionId: string; name: string; reason: string }) =>
       ipcRenderer.invoke('agent-v3:team-member-dismiss', args),
     teamEnd: (args: { sessionId: string }) => ipcRenderer.invoke('agent-v3:team-end', args),
@@ -1578,6 +1614,10 @@ const api = {
     }): void => {
       ipcRenderer.send('agent-v3:question-reply', args)
     },
+    /** 用户开始答提问卡片了：撤掉「全部权限」档的自动作答倒计时，一直等他答完 */
+    holdQuestion: (args: { toolCallId: string }): void => {
+      ipcRenderer.send('agent-v3:question-hold', args)
+    },
     /**
      * 刷新页面后重新接回还在跑的内核 session。
      *
@@ -1587,6 +1627,8 @@ const api = {
     reattach: (args: { sessionIds?: string[] }) => ipcRenderer.invoke('agent-v3:reattach', args),
     listSessions: () => ipcRenderer.invoke('agent-v3:list-sessions'),
     /** 技能清单。输入框的 / 菜单和「技能」设置页共用，含来源和开关状态 */
+    manageIdle: (kind: CapabilityKind, action?: IdleAction) =>
+      ipcRenderer.invoke('agent-v3:manage-idle', kind, action),
     listSkills: () => ipcRenderer.invoke('agent-v3:list-skills'),
     /** 详情弹窗：读 SKILL.md 全文（含 frontmatter） */
     readSkill: (name: string) => ipcRenderer.invoke('agent-v3:read-skill', name),
@@ -1695,6 +1737,9 @@ const api = {
       status: () => ipcRenderer.invoke('agent-v3:mcp-server:status'),
       /** 换新令牌，旧的客户端配置随即失效 */
       rotateToken: () => ipcRenderer.invoke('agent-v3:mcp-server:rotate-token'),
+      /** 写进 Claude Code / Codex 的用户级配置，服务没开就一起开 */
+      installClient: (client: 'claude-code' | 'codex') =>
+        ipcRenderer.invoke('agent-v3:mcp-server:install-client', client),
       /** 保存端口 / 暴露范围；运行中变更会自动重启服务 */
       saveConfig: (args: { port?: number; includeMutating?: boolean }) =>
         ipcRenderer.invoke('agent-v3:mcp-server:save-config', args)
@@ -2207,9 +2252,13 @@ const api = {
      */
     loadConfig: () => ipcRenderer.invoke('namingRules:loadConfig'),
     /**
-     * 保存配置
+     * 保存配置。配置本体 + `removedKeys`（这一轮在设置页点掉的出厂键）。
+     *
+     * 类型不能写成 `NamingRulesConfig`：删除就只剩结构化克隆在运行期把它带过去，
+     * 哪天少报一份，类型上一点痕迹都没有 —— 而少报的后果是用户删不掉那一行。
      */
-    saveConfig: (config: unknown) => ipcRenderer.invoke('namingRules:saveConfig', config),
+    saveConfig: (config: NamingRulesSavePayload) =>
+      ipcRenderer.invoke('namingRules:saveConfig', config),
     /**
      * 重置配置
      */
@@ -2272,6 +2321,16 @@ const api = {
     imageModelStatus: () => ipcRenderer.invoke('ai:image-model-status')
   },
   /**
+   * AIGC 生图任务。
+   *
+   * 历史、删除、启动那几条走 `window.electron.ipcRenderer`（见 RAW_REQUEST_CHANNELS），
+   * 取消单独走这里：它不需要让渲染层拿到一条可以随便 send 的裸通道。
+   */
+  imageGeneration: {
+    /** 掐断正在出图的那条任务：中止请求、停掉进度模拟、把库里的记录置为失败 */
+    cancelTask: (taskId: string) => ipcRenderer.invoke('image:cancelTask', taskId)
+  },
+  /**
    * 本地直连 Provider 配置。
    *
    * 密钥是**单向**的：可以写进去，读不回来。get-settings 返回的 provider
@@ -2294,6 +2353,17 @@ const api = {
     /** 内置厂商目录。纯静态数据，不联网 */
     catalog: () => ipcRenderer.invoke('ai-provider:catalog'),
     getSettings: () => ipcRenderer.invoke('ai-provider:get-settings'),
+    /** 网页链接 unrealbox://add-provider：拉模型列表分组（不写盘）、确认写入、放弃 */
+    hasLink: () => ipcRenderer.invoke('ai-provider:has-link'),
+    linkPreview: () => ipcRenderer.invoke('ai-provider:link-preview'),
+    linkApply: () => ipcRenderer.invoke('ai-provider:link-apply'),
+    linkDismiss: () => ipcRenderer.invoke('ai-provider:link-dismiss'),
+    /** 网页链接到了。设置页据此拉预览 */
+    onLink: (listener: () => void) => {
+      const handler = (): void => listener()
+      ipcRenderer.on('ai-provider:link', handler)
+      return () => ipcRenderer.removeListener('ai-provider:link', handler)
+    },
     saveProvider: (draft: unknown) => ipcRenderer.invoke('ai-provider:save-provider', draft),
     deleteProvider: (providerId: string) =>
       ipcRenderer.invoke('ai-provider:delete-provider', providerId),
@@ -2306,6 +2376,13 @@ const api = {
     test: (draft: unknown, modelId: string) =>
       ipcRenderer.invoke('ai-provider:test', draft, modelId),
     listModels: (draft: unknown) => ipcRenderer.invoke('ai-provider:list-models', draft),
+    /** 精简配置：按地址和密钥连一个中转站，自动拆来源、给空着的角色挑模型 */
+    relayConnect: (input: { baseUrl: string; apiKey: string; modelId?: string }) =>
+      ipcRenderer.invoke('ai-provider:relay-connect', input),
+    /** 体检一个已保存的模型（用到才测，结果有缓存） */
+    checkup: (providerId: string, modelId: string, force?: boolean) =>
+      ipcRenderer.invoke('ai-provider:checkup', providerId, modelId, force),
+    checkups: () => ipcRenderer.invoke('ai-provider:checkups'),
     revealConfig: () => ipcRenderer.invoke('ai-provider:reveal-config'),
     /**
      * 用系统浏览器走一次 OAuth。
@@ -2525,12 +2602,6 @@ const api = {
       error?: string
     }> => ipcRenderer.invoke('dashscope:upload', params),
     /**
-     * 检查 DashScope 配置状态
-     * @returns 是否已配置及默认模型名称
-     */
-    check: (): Promise<{ configured: boolean; defaultModel: string }> =>
-      ipcRenderer.invoke('dashscope:check'),
-    /**
      * 使用视觉模型为3D模型生成名称（图生模型：识别图片）
      * @param params.imageBase64 - 模型缩略图的 Base64 数据
      * @returns 生成的名称
@@ -2554,6 +2625,25 @@ const api = {
       name?: string
       error?: string
     }> => ipcRenderer.invoke('dashscope:generateNameFromPrompt', params)
+  },
+  /** 远程控制（手机浏览器连进来看对话、发消息）。默认关 */
+  remote: {
+    state: () => ipcRenderer.invoke('remote:state'),
+    setEnabled: (enabled: boolean, port?: number) =>
+      ipcRenderer.invoke('remote:set-enabled', enabled, port),
+    setRelay: (options: { enabled: boolean; url?: string; secret?: string }) =>
+      ipcRenderer.invoke('remote:set-relay', options),
+    createPairing: (scope: 'read' | 'operate') =>
+      ipcRenderer.invoke('remote:create-pairing', scope),
+    revokeDevice: (id: string) => ipcRenderer.invoke('remote:revoke-device', id),
+    /** 主进程转来的手机端操作。办完必须调 `reply`，否则主进程要等到超时 */
+    onCommand: (handler: (command: unknown) => void) => {
+      const listener = (_event: unknown, command: unknown): void => handler(command)
+      ipcRenderer.on('remote:command', listener)
+      return () => ipcRenderer.removeListener('remote:command', listener)
+    },
+    reply: (result: { id: string; ok: boolean; error?: string; data?: unknown }) =>
+      ipcRenderer.send('remote:command-result', result)
   },
   /**
    * 实时语音连接。
@@ -2823,7 +2913,7 @@ const api = {
   },
   /**
    * Bilibili 视频分析 API
-   * 使用 Gemini 模型分析 Bilibili 视频内容
+   * 主进程把视频下到本地，交给用户在 设置 → 模型 里勾了「视频」能力的那个模型
    * 供知识库添加 Bilibili 来源使用
    */
   bilibili: {
@@ -2831,7 +2921,6 @@ const api = {
      * 分析 Bilibili 视频内容
      * @param params.url - Bilibili 视频 URL
      * @param params.prompt - 自定义分析提示词（可选）
-     * @param params.authToken - 认证 Token
      * @returns 分析结果，包含 Markdown 格式的视频内容描述
      */
     analyze: (params: {
@@ -2840,11 +2929,21 @@ const api = {
     }): Promise<{
       success: boolean
       content?: string
-      title?: string
       videoId?: string
-      realUrl?: string
       error?: string
     }> => ipcRenderer.invoke('bilibili:analyze', params),
+    /**
+     * 订阅分析进度。解析链接、下载、压缩、送模型各报一句，整条链最长要几分钟
+     * @returns 退订函数
+     */
+    onAnalyzeProgress: (
+      callback: (payload: { url: string; note: string }) => void
+    ): (() => void) => {
+      const handler = (_event: unknown, payload: { url: string; note: string }): void =>
+        callback(payload)
+      ipcRenderer.on('bilibili:analyzeProgress', handler)
+      return () => ipcRenderer.removeListener('bilibili:analyzeProgress', handler)
+    },
     /**
      * 验证 Bilibili URL 格式
      * @param url - 待验证的 URL
@@ -3073,7 +3172,12 @@ const api = {
       ipcRenderer.invoke('chat-history:sessions-read', sids),
     writeSessions: (
       writes: Array<{ sid: string; json: string | null; typing?: string[] }>
-    ): Promise<void> => ipcRenderer.invoke('chat-history:sessions-write', writes)
+    ): Promise<void> => ipcRenderer.invoke('chat-history:sessions-write', writes),
+    /** 在所有对话正文里找关键词；见 main/ipc/chatSearch.ts */
+    search: (
+      query: string
+    ): Promise<{ success: boolean; data: ChatSearchSessionResult[]; error?: string }> =>
+      ipcRenderer.invoke('chat-history:search', query)
   },
 
   /**
@@ -3095,6 +3199,20 @@ const api = {
       ipcRenderer.invoke('personalization:getInstructions'),
     setInstructions: (text: string): Promise<{ success: boolean; error?: string }> =>
       ipcRenderer.invoke('personalization:setInstructions', text)
+  },
+
+  /** 设置页「Hook」分区：列个人 hook 和工程信任、打开个人配置、撤销信任 */
+  hooks: {
+    overview: (): Promise<{
+      personalPath: string
+      hooks: Array<{ event: string; matcher?: string; command: string }>
+      errors: string[]
+      projects: Array<{ projectRoot: string; trust: 'trusted' | 'denied' }>
+    }> => ipcRenderer.invoke('hooks:overview'),
+    openPersonal: (): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('hooks:open-personal'),
+    forgetTrust: (projectRoot: string): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('hooks:forget-trust', projectRoot)
   },
 
   /** agent 系统通知：用户点了之后界面要跳到那条对话，见 shared/agentNotificationActivation.ts */
@@ -3148,6 +3266,7 @@ const api = {
       assetCrossVaultSearch: boolean
       assetReadonlyLock: boolean
       agentBrowserAllowLocalNetwork: boolean
+      agentComputerUseEnabled: boolean
     }> => ipcRenderer.invoke('app-settings:get'),
     /**
      * 更新应用设置
@@ -3172,6 +3291,7 @@ const api = {
       assetCrossVaultSearch?: boolean
       assetReadonlyLock?: boolean
       agentBrowserAllowLocalNetwork?: boolean
+      agentComputerUseEnabled?: boolean
     }): Promise<{ success: boolean }> => ipcRenderer.invoke('app-settings:set', settings),
     /**
      * 设置开机自启

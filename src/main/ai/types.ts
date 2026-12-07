@@ -140,6 +140,14 @@ export interface ModelRequest {
    *   在两种工具池下的表现」，不钉死的话一批样本跑到一半换了模型，两臂就不再可比。
    */
   pin?: { providerId: string; modelId: string }
+  /**
+   * 这一角色用户没单独选模型时用它，不顺回落链找主模型。
+   *
+   * 给对话里的后台活用（起标题）：用户在这条对话里用的是 B，主模型是 A，
+   * 没选轻量任务模型时起标题该花 B 的钱，不该替用户多扣一次 A。
+   * 和 `pin` 的区别：用户单独选了轻量任务模型时听用户的。
+   */
+  fallback?: { providerId: string; modelId: string }
 }
 
 /**
@@ -204,5 +212,7 @@ export const ROLE_FALLBACK: Readonly<Record<ModelRole, readonly ModelRole[]>> = 
    * 结构化判定。不回落，而且**没配不该报错** —— 见 ModelRole 上的注释：
    * 调用方拿不到判定器时走的是原来那条确定性规则，不是失败路径。
    */
-  judge: Object.freeze<ModelRole[]>(['judge'])
+  judge: Object.freeze<ModelRole[]>(['judge']),
+  // 重排同理：没配就按召回的融合顺序，不是失败路径
+  rerank: Object.freeze<ModelRole[]>(['rerank'])
 })

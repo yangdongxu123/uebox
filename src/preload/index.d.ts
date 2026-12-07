@@ -1,5 +1,6 @@
 import type {
   BrowserGroupState,
+  BrowserCommand,
   BrowserTabCommand,
   BrowserNavigationState,
   BrowserToolbarAction
@@ -30,8 +31,11 @@ import type {
   DependencyGraphEdge,
   DependencyGraphNode
 } from '../shared/assetDependency'
+import type { CapabilityKind, IdleAction, IdleView } from '../shared/capabilityIdle'
 import type { AgentTurnUsage } from '../shared/agentUsage'
 import type { EditorHealthResult } from '../shared/editorHealth'
+import type { ChatSearchSessionResult } from '../shared/chatSearch'
+import type { PmResponse } from '../shared/pmContract'
 import type {
   DismissalErrorCode,
   ExternalTeamSummary,
@@ -103,6 +107,27 @@ export {}
 
 declare global {
   /**
+   * 命名规则保存时交上去的东西：完整配置 **+ 这一次点掉了哪些出厂键**。
+   *
+   * 和主进程的 `NamingRulesSavePayload`（`src/main/utils/namingRulesConfig.ts`）
+   * 是同一个形状。这里重写一遍而不是 import 过来：那个模块 import 了 `electron` 和 `fs`，
+   * 而本文件同时在 tsconfig.web 的程序里，把主进程模块拉进渲染侧会直接挂。
+   * 放在 global 里是为了 `src/preload/index.ts` 也能标注同一个类型（硬规则 4）。
+   * 四张表的键名跟着主进程那边改。
+   */
+  type NamingRulesSavePayload = import('../renderer/src/types/namingRules').NamingRulesConfig & {
+    removedKeys?: Partial<
+      Record<
+        | 'assetPrefixes'
+        | 'assetTypeToDirectory'
+        | 'libraryAssetTypeToDirectory'
+        | 'extensionToAssetType',
+        string[]
+      >
+    >
+  }
+
+  /**
    * 引擎桥接（盒子这一侧的 WebSocket 服务）的状态。
    *
    * 注意它**不是** `{ success, data }` 那个形状 —— `ws:status` 直接返回它。
@@ -113,8 +138,10 @@ declare global {
     state: string
     port: number
     startedAt?: number
-    /** 服务没起来的原因，已经是一句能照做的话。起来之后会被擦掉 */
+    /** 服务没起来的原因（主进程拼的中文原文，作细节保留）。起来之后会被擦掉 */
     startError?: string
+    /** 服务没起来的类别，界面按它和 `port` 显示本地化文案 */
+    startErrorCode?: 'EADDRINUSE' | 'EACCES' | 'UNKNOWN'
   }
 
   /**
@@ -2069,10 +2096,8 @@ declare global {
     namingRules: {
       /** 加载配置 */
       loadConfig: () => Promise<import('../renderer/src/types/namingRules').NamingRulesConfig>
-      /** 保存配置 */
-      saveConfig: (
-        config: import('../renderer/src/types/namingRules').NamingRulesConfig
-      ) => Promise<boolean>
+      /** 保存配置。`removedKeys` 是这一轮在设置页点掉的出厂键，按表分组 */
+      saveConfig: (config: NamingRulesSavePayload) => Promise<boolean>
       /** 重置配置 */
       resetConfig: () => Promise<boolean>
     }
@@ -2136,6 +2161,11 @@ declare global {
         data?: { configured: boolean; model: string | null }
       }>
     }
+    /** AIGC 生图任务 */
+    imageGeneration: {
+      /** 掐断正在出图的那条任务。主进程会补发一条 `image:event` 的 failed，界面据此回落 */
+      cancelTask: (taskId: string) => Promise<{ success: boolean; error?: string }>
+    }
     /**
      * 本地直连 Provider 配置。
      *
@@ -2152,6 +2182,15 @@ declare global {
     aiProvider: {
       catalog: () => Promise<import('../shared/aiProvider').CatalogEntry[]>
       getSettings: () => Promise<import('../shared/aiProvider').SettingsView>
+      hasLink: () => Promise<boolean>
+      linkPreview: () => Promise<
+        | { ok: true; data: import('../shared/aiProvider').ProviderLinkPreview }
+        | { ok: false; error: import('../shared/aiProvider').ProbeFailure }
+        | null
+      >
+      linkApply: () => Promise<{ ok: true; data: string[] } | { ok: false; error: string }>
+      linkDismiss: () => Promise<void>
+      onLink: (callback: () => void) => () => void
       saveProvider: (
         draft: import('../shared/aiProvider').ProviderDraft
       ) => Promise<
@@ -2183,6 +2222,20 @@ declare global {
       listModels: (
         draft: import('../shared/aiProvider').ProviderDraft
       ) => Promise<import('../shared/aiProvider').ListModelsResult>
+      relayConnect: (input: {
+        baseUrl: string
+        apiKey: string
+        modelId?: string
+      }) => Promise<import('../shared/aiProvider').RelayConnectResponse>
+      checkup: (
+        providerId: string,
+        modelId: string,
+        force?: boolean
+      ) => Promise<
+        | { ok: true; data: import('../shared/agentTeam').ModelCheckup }
+        | { ok: false; error: import('../shared/aiProvider').ProbeFailure }
+      >
+      checkups: () => Promise<import('../shared/aiProvider').ModelCheckupView[]>
       revealConfig: () => Promise<void>
       oauthLogin: (
         oauthProvider: string,
@@ -2355,11 +2408,27 @@ declare global {
         expireTime?: string
         error?: string
       }>
-      /**
-       * 检查 DashScope 配置状态
-       * @returns 是否已配置及默认模型名称
-       */
-      check: () => Promise<{ configured: boolean; defaultModel: string }>
+    }
+    /** 远程控制（手机浏览器连进来看对话、发消息）。默认关 */
+    remote: {
+      state: () => Promise<import('../shared/remoteAccess').RemoteAccessState>
+      setEnabled: (
+        enabled: boolean,
+        port?: number
+      ) => Promise<import('../shared/remoteAccess').RemoteAccessState>
+      setRelay: (options: {
+        enabled: boolean
+        url?: string
+        secret?: string
+      }) => Promise<import('../shared/remoteAccess').RemoteAccessState>
+      createPairing: (
+        scope: import('../shared/remoteAccess').RemoteScope
+      ) => Promise<import('../shared/remoteAccess').RemoteAccessState>
+      revokeDevice: (id: string) => Promise<import('../shared/remoteAccess').RemoteAccessState>
+      onCommand: (
+        handler: (command: import('../shared/remoteAccess').RemoteCommandMessage) => void
+      ) => () => void
+      reply: (result: { id: string; ok: boolean; error?: string; data?: unknown }) => void
     }
     /** 实时语音连接。密钥只在主进程，渲染层只负责麦克风与喇叭 */
     realtimeVoice: {
@@ -2377,7 +2446,8 @@ declare global {
         brain?: { providerId: string; modelId: string }
       }) => Promise<
         | { ok: true; inputSampleRate: number; outputSampleRate: number; connectionId: number }
-        | { ok: false; error: string }
+        /** `code: 'unconfigured'`：没配实时语音模型。`error` 是主进程原文 */
+        | { ok: false; error: string; code?: 'unconfigured' }
       >
       /**
        * 只转写、不回答的听写会话。
@@ -2618,7 +2688,7 @@ declare global {
     }
     /**
      * Bilibili 视频分析 API
-     * 使用 Gemini 模型分析 Bilibili 视频内容
+     * 主进程把视频下到本地，交给用户在 设置 → 模型 里勾了「视频」能力的那个模型
      * 供知识库添加 Bilibili 来源使用
      */
     bilibili: {
@@ -2626,17 +2696,19 @@ declare global {
        * 分析 Bilibili 视频内容
        * @param params.url - Bilibili 视频 URL
        * @param params.prompt - 自定义分析提示词（可选）
-       * @param params.authToken - 认证 Token
        * @returns 分析结果，包含 Markdown 格式的视频内容描述
        */
       analyze: (params: { url: string; prompt?: string }) => Promise<{
         success: boolean
         content?: string
-        title?: string
         videoId?: string
-        realUrl?: string
         error?: string
       }>
+      /**
+       * 订阅分析进度。解析链接、下载、压缩、送模型各报一句，整条链最长要几分钟
+       * @returns 退订函数
+       */
+      onAnalyzeProgress: (callback: (payload: { url: string; note: string }) => void) => () => void
       /**
        * 验证 Bilibili URL 格式
        * @param url - 待验证的 URL
@@ -2840,6 +2912,9 @@ declare global {
       writeSessions: (
         writes: Array<{ sid: string; json: string | null; typing?: string[] }>
       ) => Promise<void>
+      search: (
+        query: string
+      ) => Promise<{ success: boolean; data: ChatSearchSessionResult[]; error?: string }>
     }
     /**
      * 渲染层凭据的加密落盘；available 为 false 时 write 会被拒绝
@@ -2855,6 +2930,17 @@ declare global {
       /** 读那段说明，连同字数上限和它在盘上的位置 */
       getInstructions: () => Promise<{ text: string; limit: number; path: string }>
       setInstructions: (text: string) => Promise<{ success: boolean; error?: string }>
+    }
+    /** 设置页「Hook」分区：列个人 hook 和工程信任、打开个人配置、撤销信任 */
+    hooks: {
+      overview: () => Promise<{
+        personalPath: string
+        hooks: Array<{ event: string; matcher?: string; command: string }>
+        errors: string[]
+        projects: Array<{ projectRoot: string; trust: 'trusted' | 'denied' }>
+      }>
+      openPersonal: () => Promise<{ success: boolean; error?: string }>
+      forgetTrust: (projectRoot: string) => Promise<{ success: boolean; error?: string }>
     }
     /** agent 系统通知：用户点了之后界面要跳到那条对话 */
     agentNotifications: {
@@ -2906,6 +2992,10 @@ declare global {
         assetReadonlyLock: boolean
         /** Agent 浏览器能否访问本机和局域网地址，默认关 */
         agentBrowserAllowLocalNetwork: boolean
+        /** 允不允许 agent 操作电脑上的其他程序，默认开 */
+        agentComputerUseEnabled: boolean
+        /** 设置「模型」页用精简还是高级界面，默认精简 */
+        modelConfigMode: 'simple' | 'advanced'
       }>
       /** 更新应用设置 */
       set: (settings: {
@@ -2928,6 +3018,8 @@ declare global {
         assetCrossVaultSearch?: boolean
         assetReadonlyLock?: boolean
         agentBrowserAllowLocalNetwork?: boolean
+        agentComputerUseEnabled?: boolean
+        modelConfigMode?: 'simple' | 'advanced'
       }) => Promise<{ success: boolean }>
       /** 设置开机自启 */
       setAutoLaunch: (enabled: boolean) => Promise<{ success: boolean }>
@@ -3285,6 +3377,14 @@ declare global {
         error?: string
         code?: string
       }>
+      command: (
+        sessionId: string,
+        command: BrowserCommand
+      ) => Promise<{ success: boolean; data: null; error?: string; code?: string }>
+      find: (
+        sessionId: string,
+        query: { text: string; forward?: boolean; findNext?: boolean } | null
+      ) => Promise<{ success: boolean; data: null; error?: string; code?: string }>
       /** 报告嵌入面板的位置；传 null 表示此刻不该显示 */
       setBounds: (
         bounds: { x: number; y: number; width: number; height: number } | null,
@@ -3478,6 +3578,11 @@ declare global {
       }) => Promise<{ success: boolean; team: TeamStateView | null }>
       /** 「外部团队」页：Claude Code 当大脑的那些团队（`ext-*`），最近的在前 */
       externalTeams: () => Promise<{ success: boolean; teams: ExternalTeamSummary[] }>
+      /** 项目经理模式：甲方确认确认单、回答待决定事项、确认或签收阶段成果。旧卡片会被拒 */
+      pmRespond: (args: {
+        sessionId: string
+        response: PmResponse
+      }) => Promise<{ success: boolean; error?: string }>
       /** 任务板上卡住的一项改回待办，下一轮制作人会看到 */
       teamTaskReopen: (args: {
         sessionId: string
@@ -3495,6 +3600,12 @@ declare global {
         providerId: string
         modelId: string
       }) => Promise<{ success: boolean; error?: string; checkup?: ModelCheckup }>
+      /** 给一个队员定思考档位；`level` 为 null = 跟团队那一档。它的模型没有的档位不收 */
+      teamMemberThinking: (args: {
+        sessionId: string
+        name: string
+        level: AgentV3ThinkingLevel | null
+      }) => Promise<{ success: boolean; error?: string }>
       /** 辞退一个队员。理由必填；手上有活的不行（errorKey 'busy'）。档案留在团队的账里 */
       teamMemberDismiss: (args: {
         sessionId: string
@@ -3532,6 +3643,8 @@ declare global {
         /** 与提问同序，空串表示这一问没选。只在 accept 时有意义 */
         answers?: string[]
       }) => void
+      /** 用户开始答提问卡片了：撤掉自动作答倒计时 */
+      holdQuestion: (args: { toolCallId: string }) => void
       /**
        * 刷新页面后重新接回还在跑的内核 session。
        *
@@ -3546,6 +3659,10 @@ declare global {
       }>
       listSessions: () => Promise<AgentV3SessionMeta[]>
       /** 技能清单。输入框的 / 菜单和「技能」设置页共用，含来源和开关状态 */
+      manageIdle: (
+        kind: CapabilityKind,
+        action?: IdleAction
+      ) => Promise<{ success: boolean; data: IdleView; error?: string }>
       listSkills: () => Promise<{ skills: AgentV3SkillSummary[] }>
       /** 详情弹窗：读 SKILL.md 全文（含 frontmatter）。名字对不上时 document 为 null */
       readSkill: (name: string) => Promise<{ document: AgentV3SkillDocument | null }>
@@ -3823,6 +3940,13 @@ declare global {
         status: () => Promise<McpServerHostView>
         /** 换新令牌，旧的客户端配置随即失效 */
         rotateToken: () => Promise<{ success: boolean; status: McpServerHostView }>
+        /** 写进 Claude Code / Codex 的用户级配置，服务没开就一起开 */
+        installClient: (client: 'claude-code' | 'codex') => Promise<{
+          success: boolean
+          path?: string
+          error?: string
+          status?: McpServerHostView
+        }>
         /** 保存端口 / 暴露范围；运行中变更会自动重启服务 */
         saveConfig: (args: {
           port?: number
@@ -3974,6 +4098,8 @@ declare global {
     risk: 'safe' | 'mutating' | 'destructive'
     /** 没人动过设置时，工具搜索模式下它是不是常驻 */
     defaultResident: boolean
+    /** 基本功工具（读写文件、查找、命令行）：两种模式下都提供，开关锁在打开位置 */
+    alwaysOn: boolean
     /** 这一条塞进每次请求大约多少 token（名字 + 说明 + 参数表），偏保守 */
     tokens: number
   }

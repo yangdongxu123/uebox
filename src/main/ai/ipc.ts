@@ -1,5 +1,11 @@
 import { ipcMain, shell } from 'electron'
 import { registerCreatorPlanIPC } from './creatorPlan/ipc'
+import {
+  applyProviderLink,
+  dismissProviderLink,
+  hasProviderLink,
+  previewProviderLink
+} from './providerLink'
 import { startCreatorPlanRefresh } from './creatorPlan/refresh'
 import { isPlanProvider } from '../../shared/creatorPlan'
 import { registerSpeechIPC } from '../ipc/speech'
@@ -15,6 +21,8 @@ import {
 } from './credentials'
 import { OAuthCancelledError, runOAuthLogin, yieldsPermanentKey } from './oauth'
 import { listRemoteModels, testProvider } from './probe'
+import { ensureModelCheckup, listModelCheckups } from './modelCheckup'
+import { connectRelay } from './relaySetup'
 import { countRunsUsingProvider } from './providerUsage'
 import { invalidateSettingsCache, readSettings, settingsPath, updateSettings } from './store'
 import {
@@ -227,6 +235,16 @@ export function registerAiProviderIPC(): void {
   // 没连接时每一轮都只读本机配置，不发请求
   startCreatorPlanRefresh()
   ipcMain.handle('ai-provider:catalog', () => PROVIDER_CATALOG)
+  ipcMain.handle('ai-provider:has-link', () => hasProviderLink())
+  ipcMain.handle('ai-provider:link-preview', () => previewProviderLink())
+  ipcMain.handle('ai-provider:link-dismiss', () => dismissProviderLink())
+  ipcMain.handle('ai-provider:link-apply', async () => {
+    try {
+      return { ok: true, data: await applyProviderLink() }
+    } catch (error) {
+      return fail(error)
+    }
+  })
 
   ipcMain.handle('ai-provider:get-settings', async () => {
     invalidateSettingsCache()
@@ -341,6 +359,53 @@ export function registerAiProviderIPC(): void {
       return await listRemoteModels((await materialize(draft, previous)).provider)
     } catch (error) {
       return failProbe(error)
+    }
+  })
+
+  /** 精简配置：按地址和密钥连一个中转站，拆来源、自动给空着的角色挑模型（见 relaySetup.ts） */
+  ipcMain.handle(
+    'ai-provider:relay-connect',
+    async (_event, input: { baseUrl: string; apiKey: string; modelId?: string }) => {
+      try {
+        const result = await connectRelay(input ?? { baseUrl: '', apiKey: '' })
+        if (!result.ok) return result
+        return {
+          ok: true,
+          data: {
+            view: await toView(result.settings),
+            providerIds: result.providerIds,
+            bound: result.bound,
+            tried: result.tried
+          }
+        }
+      } catch (error) {
+        return failProbe(error)
+      }
+    }
+  )
+
+  /** 用到才测：换主模型前测一下选中的那个。结果和团队招人共用一份缓存 */
+  ipcMain.handle(
+    'ai-provider:checkup',
+    async (_event, providerId: string, modelId: string, force?: boolean) => {
+      try {
+        const provider = await findProvider(String(providerId ?? ''))
+        if (!provider) return { ok: false, error: { code: 'noDraft' } satisfies ProbeFailure }
+        return {
+          ok: true,
+          data: await ensureModelCheckup(provider, String(modelId ?? ''), force === true)
+        }
+      } catch (error) {
+        return failProbe(error)
+      }
+    }
+  )
+
+  ipcMain.handle('ai-provider:checkups', async () => {
+    try {
+      return await listModelCheckups()
+    } catch {
+      return []
     }
   })
 

@@ -24,7 +24,7 @@
         </div>
         <div class="vault-details">
           <div class="vault-name-row">
-            <div class="vault-name">{{ currentVault?.name || '' }}</div>
+            <div class="vault-name">{{ vaultDisplayName(currentVault, t) }}</div>
           </div>
         </div>
       </div>
@@ -106,7 +106,7 @@
               </template>
               <template v-else>
                 <div class="vault-name-row">
-                  <div class="vault-name">{{ vault.name }}</div>
+                  <div class="vault-name">{{ vaultDisplayName(vault, t) }}</div>
                 </div>
                 <div class="vault-path">{{ vault.networkPath || vault.path }}</div>
               </template>
@@ -330,7 +330,11 @@
           <div class="browse-path-label">{{ t('vaultSwitcher.labels.browsePath') }}</div>
           <a-input
             v-model:value="editingBrowsePath"
-            :placeholder="t('vaultSwitcher.modals.editBrowsePathModal.pathPlaceholder')"
+            :placeholder="
+              t('vaultSwitcher.modals.editBrowsePathModal.pathPlaceholder', {
+                example: UNC_PATH_EXAMPLE
+              })
+            "
           />
           <div class="browse-path-tip">
             {{ t('vaultSwitcher.modals.editBrowsePathModal.tip') }}
@@ -520,6 +524,7 @@ import { ref, onMounted, computed, nextTick, onUnmounted } from 'vue'
 import { message } from '@renderer/utils/messageManager'
 import { confirmDialog } from '@renderer/utils/dialog'
 import { useI18n } from 'vue-i18n'
+import { vaultDisplayName } from '../utils/assetVaultHelpers'
 import { Input } from 'ant-design-vue'
 import {
   PhBookOpen,
@@ -551,7 +556,7 @@ import type { CatalogLibraryView } from '@core/shared/catalogLibrary'
 import ChangeIconModal from './ChangeIconModal.vue'
 import DeleteVaultModal from './DeleteVaultModal.vue'
 import Sortable from 'sortablejs'
-import { isBrowsableAbsolutePath } from '../utils/networkBrowsePath'
+import { isBrowsableAbsolutePath, UNC_PATH_EXAMPLE } from '../utils/networkBrowsePath'
 
 // 使用保管库store
 const vaultStore = useVaultStore()

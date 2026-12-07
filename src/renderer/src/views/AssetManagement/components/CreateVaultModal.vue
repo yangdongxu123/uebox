@@ -2,8 +2,9 @@
   <AppModal
     v-model:open="visible"
     :width="650"
+    :title="$t('createVaultModal.header.title')"
     :mask-closable="false"
-    :keyboard="false"
+    :keyboard="!loading"
     :closable="false"
     hide-footer
     class="create-vault-modal"
@@ -14,9 +15,13 @@
       <div class="modal-header">
         <div class="header-content">
           <h1 class="modal-title">{{ $t('createVaultModal.header.title') }}</h1>
-          <p class="modal-subtitle">{{ $t('createVaultModal.header.subtitle') }}</p>
         </div>
-        <button class="close-btn" @click="handleCancel">
+        <button
+          type="button"
+          class="close-btn"
+          :aria-label="$t('common.close')"
+          @click="handleCancel"
+        >
           <PhX />
         </button>
       </div>
@@ -45,28 +50,21 @@
         <!-- 2. 导入模式选择 -->
         <div class="form-group">
           <label class="form-label">{{ $t('createVaultModal.form.modeLabel') }}</label>
-          <div class="mode-cards">
-            <!--
-              加入团队（界面方案 4.1 A）：原来的「服务器资产库」卡片连同地址、CA 指纹、登录方式、
-              邀请码、令牌那一整套表单退役；点了直接打开登录框（4.1 B）
-            -->
-            <div class="mode-card" data-testid="join-team-card" @click="emit('joinTeam')">
-              <div class="card-header">
-                <div class="icon-wrapper">
-                  <PhUsersThree />
-                </div>
-              </div>
-              <div class="card-body">
-                <h3 class="card-title">{{ $t('teamProject.join.cardTitle') }}</h3>
-                <p class="card-desc">{{ $t('teamProject.join.cardDesc') }}</p>
-              </div>
-            </div>
-
+          <div
+            class="mode-cards"
+            role="radiogroup"
+            :aria-label="$t('createVaultModal.form.modeLabel')"
+          >
             <!-- 引用模式卡片 -->
             <div
               class="mode-card"
               :class="{ active: formData.vaultType === VaultType.REFERENCE }"
+              role="radio"
+              :aria-checked="formData.vaultType === VaultType.REFERENCE"
+              tabindex="0"
               @click="selectVaultType(VaultType.REFERENCE)"
+              @keydown.enter.prevent="selectVaultType(VaultType.REFERENCE)"
+              @keydown.space.prevent="selectVaultType(VaultType.REFERENCE)"
             >
               <div class="card-header">
                 <div
@@ -87,7 +85,12 @@
             <div
               class="mode-card"
               :class="{ active: formData.vaultType === VaultType.BACKUP }"
+              role="radio"
+              :aria-checked="formData.vaultType === VaultType.BACKUP"
+              tabindex="0"
               @click="selectVaultType(VaultType.BACKUP)"
+              @keydown.enter.prevent="selectVaultType(VaultType.BACKUP)"
+              @keydown.space.prevent="selectVaultType(VaultType.BACKUP)"
             >
               <div class="card-header">
                 <div
@@ -104,14 +107,44 @@
               </div>
             </div>
 
-            <!-- 网络协作库卡片 (实验性功能，需在设置中启用) -->
+            <!--
+              下面两张卡大多数人用不到，默认收在「加入团队或连接共享库」链接后面。
+              加入团队的主路是邀请链接「用虚幻盒子打开」，不经过这个弹窗；这张卡点了
+              直接打开登录框（界面方案 4.1 B），不参与上面的模式选择。
+            -->
             <div
-              v-if="enableNetworkVault"
+              v-if="showMoreModes"
+              class="mode-card"
+              data-testid="join-team-card"
+              role="button"
+              tabindex="0"
+              @click="emit('joinTeam')"
+              @keydown.enter.prevent="emit('joinTeam')"
+              @keydown.space.prevent="emit('joinTeam')"
+            >
+              <div class="card-header">
+                <div class="icon-wrapper">
+                  <PhUsersThree />
+                </div>
+              </div>
+              <div class="card-body">
+                <h3 class="card-title">{{ $t('teamProject.join.cardTitle') }}</h3>
+                <p class="card-desc">{{ $t('teamProject.join.cardDesc') }}</p>
+              </div>
+            </div>
+
+            <div
+              v-if="showMoreModes"
               class="mode-card network-card"
               :class="{
                 active: formData.vaultType === VaultType.NETWORK
               }"
+              role="radio"
+              :aria-checked="formData.vaultType === VaultType.NETWORK"
+              tabindex="0"
               @click="selectVaultType(VaultType.NETWORK)"
+              @keydown.enter.prevent="selectVaultType(VaultType.NETWORK)"
+              @keydown.space.prevent="selectVaultType(VaultType.NETWORK)"
             >
               <div class="card-header">
                 <div
@@ -130,26 +163,21 @@
             </div>
           </div>
 
-          <!-- 动态提示信息 -->
-          <div class="mode-hint">
-            <template v-if="formData.vaultType === VaultType.REFERENCE">
-              <div class="hint-warning">
-                <PhWarning class="hint-icon" />
-                <span>{{ $t('createVaultModal.mode.reference.hint') }}</span>
-              </div>
-            </template>
-            <template v-else-if="formData.vaultType === VaultType.BACKUP">
-              <div class="hint-success">
-                <PhCheck class="hint-icon" />
-                <span>{{ $t('createVaultModal.mode.backup.hint') }}</span>
-              </div>
-            </template>
-            <template v-else-if="formData.vaultType === VaultType.NETWORK">
-              <div class="hint-info">
-                <PhUsersThree class="hint-icon" />
-                <span>{{ $t('createVaultModal.mode.network.hint') }}</span>
-              </div>
-            </template>
+          <button
+            v-if="!showMoreModes"
+            class="more-modes-link"
+            data-testid="more-modes-link"
+            @click="showMoreModes = true"
+          >
+            {{ $t('createVaultModal.form.moreModes') }}
+          </button>
+
+          <!-- 只有引用模式有一条会出错的后果要提前说：源文件挪走，库里就断链 -->
+          <div v-if="formData.vaultType === VaultType.REFERENCE" class="mode-hint">
+            <div class="hint-warning">
+              <PhWarning class="hint-icon" />
+              <span>{{ $t('createVaultModal.mode.reference.hint') }}</span>
+            </div>
           </div>
         </div>
 
@@ -205,7 +233,9 @@
                 <input
                   v-model="formData.networkPath"
                   type="text"
-                  :placeholder="$t('createVaultModal.network.pathPlaceholder')"
+                  :placeholder="
+                    $t('createVaultModal.network.pathPlaceholder', { example: UNC_PATH_EXAMPLE })
+                  "
                   class="glass-input network-input"
                   :class="{ 'has-error': errors.networkPath }"
                   @input="onNetworkPathInput"
@@ -325,16 +355,17 @@
                   <input
                     v-model="formData.browsePath"
                     type="text"
-                    :placeholder="$t('createVaultModal.nas.browsePathPlaceholder')"
+                    :placeholder="
+                      $t('createVaultModal.nas.browsePathPlaceholder', {
+                        example: UNC_PATH_EXAMPLE
+                      })
+                    "
                     class="glass-input"
                     :class="{ 'has-error': errors.browsePath }"
                     @input="onBrowsePathInput"
                     @blur="validateBrowsePath"
                   />
                   <PhFolderOpen class="input-icon" />
-                </div>
-                <div class="form-tip">
-                  {{ $t('createVaultModal.nas.browsePathTip') }}
                 </div>
                 <div v-if="errors.browsePath" class="error-message">{{ errors.browsePath }}</div>
               </div>
@@ -504,10 +535,7 @@
           @click="handleCreate"
         >
           <span v-if="loading">{{ $t('createVaultModal.footer.creating') }}</span>
-          <template v-else>
-            <span>{{ $t('createVaultModal.footer.createButton') }}</span>
-            <PhArrowRight class="arrow-icon" />
-          </template>
+          <span v-else>{{ $t('createVaultModal.footer.createButton') }}</span>
         </button>
       </div>
     </div>
@@ -534,7 +562,6 @@ import { ref, reactive, computed, watch, toRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { message } from '@/utils/messageManager'
 import {
-  PhArrowRight,
   PhLock,
   PhCaretRight,
   PhCheck,
@@ -560,11 +587,12 @@ import {
   type VaultInfo
 } from '../../../store/modules/vaultStore'
 import NetworkAuthModal from './NetworkAuthModal.vue'
-import { isBrowsableAbsolutePath } from '../utils/networkBrowsePath'
 import {
-  readStoredNetworkVaultPreference,
-  resolveNetworkVaultEnabled
-} from '../utils/networkVaultAccess'
+  isBrowsableAbsolutePath,
+  UNC_PATH_EXAMPLE,
+  UNC_PATH_PREFIX,
+  VAULT_NAME_INVALID_CHARS
+} from '../utils/networkBrowsePath'
 
 // Props 定义
 interface Props {
@@ -592,12 +620,8 @@ const visible = ref(props.open)
 const loading = ref(false)
 const showAuthModal = ref(false)
 
-const networkVaultPreference = ref(readStoredNetworkVaultPreference(localStorage))
-const enableNetworkVault = computed(() =>
-  resolveNetworkVaultEnabled({
-    storedPreference: networkVaultPreference.value
-  })
-)
+/** 「加入团队」「网络协作库」两张卡是否已展开；每次打开弹窗都收起 */
+const showMoreModes = ref(false)
 
 // 网络状态
 const networkStatus = ref<{
@@ -703,10 +727,6 @@ watch(
   () => props.open,
   (newVal) => {
     visible.value = newVal
-    // 每次打开模态框时重新读取实验性功能设置
-    if (newVal) {
-      networkVaultPreference.value = readStoredNetworkVaultPreference(localStorage)
-    }
   }
 )
 
@@ -815,7 +835,9 @@ const validateName = (): boolean => {
   // 检查特殊字符
   const invalidChars = /[<>:"/\\|?*]/
   if (invalidChars.test(formData.name)) {
-    errors.name = t('createVaultModal.errors.nameInvalidChars')
+    errors.name = t('createVaultModal.errors.nameInvalidChars', {
+      chars: VAULT_NAME_INVALID_CHARS
+    })
     return false
   }
 
@@ -873,7 +895,9 @@ const validateNetworkPath = async (): Promise<boolean> => {
   // 检查路径格式
   const networkPath = formData.networkPath.trim()
   if (!networkPath.startsWith('\\\\')) {
-    errors.networkPath = t('createVaultModal.errors.networkPathFormat')
+    errors.networkPath = t('createVaultModal.errors.networkPathFormat', {
+      prefix: UNC_PATH_PREFIX
+    })
     return false
   }
 
@@ -1005,7 +1029,9 @@ const handleRemoteCreate = async (): Promise<void> => {
   // 检查特殊字符
   const invalidChars = /[<>:"/\\|?*]/
   if (invalidChars.test(name)) {
-    remoteCreateError.value = t('createVaultModal.errors.nameInvalidCharsShort')
+    remoteCreateError.value = t('createVaultModal.errors.nameInvalidCharsShort', {
+      chars: VAULT_NAME_INVALID_CHARS
+    })
     return
   }
 
@@ -1128,6 +1154,7 @@ const resetForm = (): void => {
   formData.browsePath = ''
   formData.vaultType = VaultType.REFERENCE
   formData.icon = 'database'
+  showMoreModes.value = false
 
   errors.name = ''
   errors.path = ''
@@ -1315,6 +1342,11 @@ const handleCreate = async (): Promise<void> => {
  * 注意：Modal 使用 Teleport 渲染到 body，必须使用全局样式
  */
 .create-vault-modal {
+  // 标题只给 aria-labelledby 用，看得见的标题在玻璃面板里
+  .app-modal__header {
+    display: none;
+  }
+
   .app-modal__panel {
     background: transparent !important;
     box-shadow: none !important;
@@ -1352,14 +1384,8 @@ const handleCreate = async (): Promise<void> => {
       font-size: 20px;
       font-weight: 600;
       color: var(--color-text-primary);
-      margin: 0 0 4px 0;
-      letter-spacing: -0.02em;
-    }
-
-    .modal-subtitle {
-      font-size: 12px;
-      color: var(--color-text-secondary);
       margin: 0;
+      letter-spacing: -0.02em;
     }
   }
 
@@ -1476,6 +1502,11 @@ const handleCreate = async (): Promise<void> => {
     box-shadow: 0 4px 20px -5px var(--color-accent-border);
   }
 
+  &:focus-visible {
+    outline: 2px solid var(--color-accent-solid);
+    outline-offset: 2px;
+  }
+
   .card-header {
     display: flex;
     justify-content: space-between;
@@ -1523,57 +1554,36 @@ const handleCreate = async (): Promise<void> => {
   }
 }
 
-// 模式提示信息
+// 展开「加入团队 / 网络协作库」的文字链接
+.more-modes-link {
+  margin-top: 10px;
+  padding: 0;
+  background: none;
+  border: none;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-text-primary);
+    text-decoration: underline;
+  }
+}
+
+// 引用模式的断链提醒
 .mode-hint {
-  min-height: 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
   margin-top: 10px;
 
-  .hint-warning,
-  .hint-success,
-  .hint-info {
+  .hint-warning {
     display: flex;
     align-items: center;
     gap: 8px;
     font-size: 12px;
-  }
-
-  .hint-warning {
     color: var(--color-warning-text);
-    animation: pulse 2s infinite;
 
     .hint-icon {
       font-size: 12px;
     }
-  }
-
-  .hint-success {
-    color: var(--color-success-text);
-
-    .hint-icon {
-      font-size: 12px;
-    }
-  }
-
-  .hint-info {
-    color: var(--color-accent-text);
-
-    .hint-icon {
-      font-size: 12px;
-    }
-  }
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.7;
   }
 }
 
@@ -1631,20 +1641,6 @@ const handleCreate = async (): Promise<void> => {
 
 // 网络库卡片特殊样式
 .mode-card.network-card {
-  &.disabled {
-    color: var(--color-text-disabled);
-    cursor: not-allowed;
-    background: var(--color-bg-surface-hover);
-    border-color: var(--color-border-subtle);
-    pointer-events: auto; /* Required for tooltip */
-
-    &:hover {
-      background: var(--color-bg-surface-hover);
-      border-color: var(--color-border-subtle);
-      transform: none;
-    }
-  }
-
   .icon-wrapper.network {
     &.active {
       background: var(--gradient-accent);
@@ -1798,15 +1794,6 @@ const handleCreate = async (): Promise<void> => {
       cursor: not-allowed;
       box-shadow: none;
     }
-
-    .arrow-icon {
-      font-size: 12px;
-      transition: transform 0.2s ease;
-    }
-
-    &:hover:not(.disabled) .arrow-icon {
-      transform: translateX(3px);
-    }
   }
 }
 
@@ -1836,11 +1823,13 @@ const handleCreate = async (): Promise<void> => {
     }
 
     &:hover:not(.active) {
-      background: var(--color-bg-selected);
+      border-color: var(--color-border-strong);
+      color: var(--color-text-primary);
     }
 
     &.active {
       background: var(--color-bg-selected);
+      border-color: var(--color-accent-solid);
       color: var(--color-text-selected);
     }
   }

@@ -12,7 +12,11 @@
  *   - 默认插槽   仅 `create` 模式下用作按钮文案
  *
  * 点击、拖放这些监听不用在这里声明：Vue 会把 attrs 落到根节点上。
+ * 右键卡片打开的是同一份「⋯」菜单；没有菜单的卡片右键不拦。
  */
+import { ref } from 'vue'
+import { useMenuEscape } from '../composables/useMenuEscape'
+
 withDefaults(
   defineProps<{
     /** 卡片主标题 */
@@ -26,10 +30,21 @@ withDefaults(
   }>(),
   { name: '', meta: '', stats: '', create: false }
 )
+
+/** 右键打开的就是「⋯」那份菜单：把焦点给「⋯」按钮，:focus-within 让下拉显形 */
+const menuTrigger = ref<HTMLButtonElement | null>(null)
+function openMenu(event: MouseEvent): void {
+  if (!menuTrigger.value) return
+  event.preventDefault()
+  menuTrigger.value.parentElement?.classList.remove('is-dismissed')
+  menuTrigger.value.focus()
+}
+
+const { onMenuEnter, onMenuLeave, onMenuKeydown } = useMenuEscape()
 </script>
 
 <template>
-  <div class="library-card" :class="{ 'is-create': create }">
+  <div class="library-card" :class="{ 'is-create': create }" @contextmenu="openMenu">
     <template v-if="create">
       <div class="create-icon">+</div>
       <div class="create-text"><slot /></div>
@@ -43,8 +58,15 @@ withDefaults(
       <slot name="cover" />
 
       <!-- 菜单挂在卡片上而不是封面里：封面 overflow:hidden，下拉会被裁掉 -->
-      <div v-if="$slots.menu" class="card-menu" @click.stop>
-        <button class="menu-trigger" @click.stop>⋯</button>
+      <div
+        v-if="$slots.menu"
+        class="card-menu"
+        @click.stop
+        @keydown="onMenuKeydown"
+        @mouseenter="onMenuEnter"
+        @mouseleave="onMenuLeave"
+      >
+        <button ref="menuTrigger" class="menu-trigger" @click.stop>⋯</button>
         <div class="menu-dropdown">
           <slot name="menu" />
         </div>
@@ -182,6 +204,11 @@ withDefaults(
   display: block;
 }
 
+// 按过 Esc（见 useMenuEscape）
+.card-menu.is-dismissed .menu-dropdown {
+  display: none;
+}
+
 // ===== 信息区 =====
 .card-info {
   padding: 12px;
@@ -262,9 +289,10 @@ withDefaults(
 }
 
 .library-card :deep(.status-badge) {
+  // 放左下角：右上角是「⋯」菜单，左上角是收藏星标
   position: absolute;
-  top: 8px;
-  right: 8px;
+  bottom: 8px;
+  left: 8px;
   font-size: 10px;
   font-weight: var(--font-weight-semibold);
   letter-spacing: 0.3px;

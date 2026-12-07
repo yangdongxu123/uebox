@@ -58,9 +58,13 @@ const LOGO_ALIAS = {
   'siliconflow-image': 'siliconflow',
   'zhipuai-image': 'zhipuai',
   'togetherai-image': 'togetherai',
+  'minimax-image': 'minimax',
+  'modelscope-image': 'modelscope',
 
   // 网页检索里的 Jina 也是同一家的另一个入口
   'jina-search': 'jina',
+  'jina-rerank': 'jina',
+  'siliconflow-rerank': 'siliconflow',
   'deepseek-search': 'deepseek',
 
   // 向量化条目同理（见 CURATED 里的「向量化」一段）
@@ -182,9 +186,13 @@ const KEY_PAGE = {
   'siliconflow-image': 'https://cloud.siliconflow.cn/account/ak',
   'zhipuai-image': 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys',
   'togetherai-image': 'https://api.together.xyz/settings/api-keys',
+  'minimax-image': 'https://platform.minimaxi.com/user-center/basic-information/interface-key',
+  'modelscope-image': 'https://modelscope.cn/my/myaccesstoken',
 
   // ── 向量化（同名厂商共用控制台）──
   jina: 'https://jina.ai/api-dashboard/key-manager',
+  'jina-rerank': 'https://jina.ai/api-dashboard/key-manager',
+  'siliconflow-rerank': 'https://cloud.siliconflow.cn/account/ak',
   voyageai: 'https://dashboard.voyageai.com/api-keys',
   'openai-embedding': 'https://platform.openai.com/api-keys',
   'siliconflow-embedding': 'https://cloud.siliconflow.cn/account/ak',
@@ -354,8 +362,8 @@ export const CURATED = [
   // 收录标准是硬的，不是「这家有名就放进来」——每一条都要在 imageGeneration.ts 里
   // 有一个**照着这家官方文档写的适配器**（`imageApi` 那一位指的就是它）。端点长什么
   // 样不是门槛（Nano Banana 走的就不是 /images/generations），有没有官方文档才是。
-  //   · Fal / Replicate 不在：它们是异步任务接口（先提交拿 id 再轮询），
-  //     那要的不只是一个适配器，还要一套轮询，等真有人要再说
+  //   · Fal / Replicate 不在：它们是异步任务接口（先提交拿 id 再轮询）。适配器现在
+  //     能自带轮询协议（见 modelscope-images），等真有人要再照那个接
   {
     id: 'openai-image',
     group: 'image',
@@ -412,6 +420,39 @@ export const CURATED = [
     group: 'image',
     baseUrl: 'https://api.together.xyz/v1',
     displayName: 'Together AI（FLUX）'
+  },
+  {
+    id: 'minimax-image',
+    group: 'image',
+    // 与「MiniMax 海螺视频」同一把密钥，但**是两条记录**，而且连 Base URL 都不同 ——
+    // 视频在 /v2，图片在 /v1。国内站是 minimaxi.com，国际站是 minimax.io，
+    // 两边的 Key 不通用；默认给国内站，用海外账号的用户自己改地址
+    baseUrl: 'https://api.minimaxi.com/v1',
+    displayName: 'MiniMax 海螺生图'
+  },
+  {
+    id: 'modelscope-image',
+    group: 'image',
+    // 国际站是 api-inference.modelscope.ai，Key 不通用，用国际站账号的用户自己改地址
+    baseUrl: 'https://api-inference.modelscope.cn/v1',
+    displayName: '魔搭 ModelScope（生图）'
+  },
+
+  // ── 重排 ──
+  //
+  // 绑给「重排」角色，知识库检索召回之后用。都是 `POST /rerank`、
+  // `{ model, query, documents, top_n }` → `results[{ index, relevance_score }]` 这一个形状
+  {
+    id: 'siliconflow-rerank',
+    group: 'rerank',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    displayName: '硅基流动 SiliconFlow（重排）'
+  },
+  {
+    id: 'jina-rerank',
+    group: 'rerank',
+    baseUrl: 'https://api.jina.ai/v1',
+    displayName: 'Jina（重排）'
   },
 
   // ── 向量化 ──
@@ -887,6 +928,9 @@ const embedModel = (id, name, dim, api = 'openai-embeddings') => ({
   dim,
   modalities: { output: ['embedding'] }
 })
+
+/** 重排模型。只有 id 和名字：请求形状各家一样，没有要声明的位 */
+const rerankModel = (id, name) => ({ id, name, modalities: { output: ['rerank'] } })
 
 /**
  * 3D 生成模型的构造函数。
@@ -1419,29 +1463,27 @@ const MANUAL_ENTRIES = {
     // 模型**，所以最后那个参数一律为 true —— 少了它输入框里的「思考程度」
     // 对 ChatGPT 订阅完全不起作用。
     models: {
+      'gpt-6.2-sol': model('gpt-6.2-sol', 'GPT-6.2 Sol', true, true, CODEX_LIMIT, true, {
+        release_date: '2026-11-17'
+      }),
+      'gpt-6.2-astra': model('gpt-6.2-astra', 'GPT-6.2 Astra', true, true, CODEX_LIMIT, true, {
+        release_date: '2026-11-17'
+      }),
       'gpt-6.1-sol': model('gpt-6.1-sol', 'GPT-6.1 Sol', true, true, CODEX_LIMIT, true, {
         release_date: '2026-09-29'
+      }),
+      'gpt-6.1-terra': model('gpt-6.1-terra', 'GPT-6.1 Terra', true, true, CODEX_LIMIT, true, {
+        release_date: '2026-10-26'
       }),
       'gpt-6-astra': model('gpt-6-astra', 'GPT-6 Astra', true, true, CODEX_LIMIT, true, {
         release_date: '2026-09-04'
       }),
-      'gpt-6-sol': model('gpt-6-sol', 'GPT-6 Sol', true, true, CODEX_LIMIT, true, {
-        release_date: '2026-09-22'
-      }),
       'gpt-6-luna': model('gpt-6-luna', 'GPT-6 Luna', true, true, CODEX_LIMIT, true, {
         release_date: '2026-09-22'
-      }),
-      'gpt-5.6-sol': model('gpt-5.6-sol', 'GPT-5.6 Sol', true, true, CODEX_LIMIT, true, {
-        release_date: '2026-07-09'
-      }),
-      'gpt-5.6-terra': model('gpt-5.6-terra', 'GPT-5.6 Terra', true, true, CODEX_LIMIT, true, {
-        release_date: '2026-07-09'
-      }),
-      'gpt-5.6-luna': model('gpt-5.6-luna', 'GPT-5.6 Luna', true, true, CODEX_LIMIT, true, {
-        release_date: '2026-07-09'
       })
-      // 下线的不留：GPT-5.4 / 5.4 mini（08-31）、5.3 Codex Spark（09-14）、
-      // GPT-5.5（10-14）。https://learn.chatgpt.com/docs/models (2026-10-12)
+      // 官方清单里已经没有的不留：GPT-6 Sol、GPT-5.6 全系、GPT-5.5（10-14 下线）、
+      // GPT-5.4 / 5.4 mini（08-31）、5.3 Codex Spark（09-14）。
+      // https://learn.chatgpt.com/docs/models (2026-11-24)
     }
   },
   /**
@@ -1464,11 +1506,7 @@ const MANUAL_ENTRIES = {
     env: [],
     doc: 'https://developers.openai.com/codex/auth',
     models: {
-      'gpt-5.6-luna': imageModel(
-        'gpt-5.6-luna',
-        'GPT Image（经 GPT-5.6 Luna 调用）',
-        'codex-images'
-      )
+      'gpt-6-luna': imageModel('gpt-6-luna', 'GPT Image（经 GPT-6 Luna 调用）', 'codex-images')
     }
   },
   'openai-image': {
@@ -1568,6 +1606,70 @@ const MANUAL_ENTRIES = {
       'Kwai-Kolors/Kolors': imageModel('Kwai-Kolors/Kolors', 'Kolors 可图', 'siliconflow-images')
     }
   },
+  'siliconflow-rerank': {
+    name: '硅基流动 SiliconFlow',
+    env: ['SILICONFLOW_API_KEY'],
+    doc: 'https://docs.siliconflow.cn/cn/api-reference/rerank/create-rerank',
+    models: {
+      'BAAI/bge-reranker-v2-m3': rerankModel('BAAI/bge-reranker-v2-m3', 'BGE Reranker v2 M3'),
+      'Qwen/Qwen3-Reranker-8B': rerankModel('Qwen/Qwen3-Reranker-8B', 'Qwen3 Reranker 8B'),
+      'Qwen/Qwen3-Reranker-4B': rerankModel('Qwen/Qwen3-Reranker-4B', 'Qwen3 Reranker 4B'),
+      'Qwen/Qwen3-Reranker-0.6B': rerankModel('Qwen/Qwen3-Reranker-0.6B', 'Qwen3 Reranker 0.6B')
+    }
+  },
+  'jina-rerank': {
+    name: 'Jina',
+    env: ['JINA_API_KEY'],
+    doc: 'https://jina.ai/reranker/',
+    models: {
+      'jina-reranker-m0': rerankModel('jina-reranker-m0', 'Jina Reranker m0'),
+      'jina-reranker-v2-base-multilingual': rerankModel(
+        'jina-reranker-v2-base-multilingual',
+        'Jina Reranker v2 多语言'
+      )
+    }
+  },
+  'minimax-image': {
+    name: 'MiniMax 海螺生图',
+    env: ['MINIMAX_API_KEY'],
+    doc: 'https://platform.minimax.io/docs/api-reference/image-generation-t2i',
+    // 端点是 /image_generation，不是 /images/generations，所以走 minimax-images。
+    // 官方只有这两个 id（2026-11 核对），`MiniMax-Image-01` 这种写法是聚合平台的命名，
+    // 打官方域名会被打回。live 那一档不认 width/height，只能用比例档
+    models: {
+      'image-01': imageModel('image-01', 'Image-01', 'minimax-images'),
+      'image-01-live': imageModel(
+        'image-01-live',
+        'Image-01 Live（插画风，仅比例档）',
+        'minimax-images'
+      )
+    }
+  },
+  'modelscope-image': {
+    name: '魔搭 ModelScope',
+    env: ['MODELSCOPE_API_KEY'],
+    doc: 'https://modelscope.cn/docs/model-service/API-Inference/intro',
+    // 异步任务式（提交拿 task_id、轮询 /tasks/{id}），见 imageGeneration.ts 的 modelscope-images。
+    // 模型 id 是魔搭上的仓库名；这里只放几个主力，其余在魔搭模型页查到后手填
+    models: {
+      'Qwen/Qwen-Image-2.1': imageModel(
+        'Qwen/Qwen-Image-2.1',
+        'Qwen Image 2.1',
+        'modelscope-images'
+      ),
+      'Qwen/Qwen-Image-2.1-Turbo': imageModel(
+        'Qwen/Qwen-Image-2.1-Turbo',
+        'Qwen Image 2.1 Turbo',
+        'modelscope-images'
+      ),
+      'Tongyi-MAI/Z-Image': imageModel('Tongyi-MAI/Z-Image', 'Z-Image', 'modelscope-images'),
+      'MiniMax/MiniMax-H3-Image': imageModel(
+        'MiniMax/MiniMax-H3-Image',
+        'MiniMax H3 Image',
+        'modelscope-images'
+      )
+    }
+  },
   'zhipuai-image': {
     name: '智谱 CogView',
     env: ['ZHIPUAI_API_KEY'],
@@ -1635,7 +1737,8 @@ const GROUP_KIND = {
   music: 'music',
   sfx: 'sfx',
   search: 'search',
-  judge: 'judge'
+  judge: 'judge',
+  rerank: 'rerank'
 }
 
 const isCheck = process.argv.includes('--check')
@@ -1671,6 +1774,12 @@ function pickImageModels(models) {
  *
  * 与 pickImageModels 同理：全部手写在 MANUAL_ENTRIES 里，这里只做形状转换。
  */
+function pickRerankModels(models) {
+  return Object.values(models)
+    .slice(0, MAX_MODELS_PER_PROVIDER)
+    .map((item) => ({ id: item.id, displayName: item.name || item.id }))
+}
+
 function pickEmbeddingModels(models) {
   return Object.values(models)
     .slice(0, MAX_MODELS_PER_PROVIDER)
@@ -1818,6 +1927,10 @@ const THINKING_OVERRIDES = {
     // 没有 `none`：pi 不给档位时默认发 effort: "none"，400「Supported values are: 'low',
     // 'medium', 'high', 'xhigh', and 'max'」（2026-10-15 团队换模型体检撞上）
     'gpt-6.1-sol': { thinking: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' } },
+    // https://developers.openai.com/api/docs/models/gpt-6.2-sol / gpt-6.2-astra (2026-11-24)
+    // 同 6.1 Sol：拒绝 effort: "none"
+    'gpt-6.2-sol': { thinking: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' } },
+    'gpt-6.2-astra': { thinking: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' } },
     'gpt-5.6': {
       thinking: {
         minimal: null,
@@ -1834,18 +1947,17 @@ const THINKING_OVERRIDES = {
    * ChatGPT 订阅（Codex 那条 responses 路）。型号与 OpenAI 直连同源，
    * 但 provider id 对不上 pi 的 `openai-codex`，整家拿不到阶梯。
    *
-   * 6.x 与 5.6 都有 `max`、都没有 `minimal`。显式写 `null` 而不是省略，
+   * 6.x 都有 `max`、都没有 `minimal`。显式写 `null` 而不是省略，
    * 是为了让「这一档查过了、确实没有」和「还没查」在这张表里长得不一样。
    */
   chatgpt: {
     // 同 openai 那条：6.1 Sol 没有 `none`
+    'gpt-6.2-sol': { thinking: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' } },
+    'gpt-6.2-astra': { thinking: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' } },
     'gpt-6.1-sol': { thinking: { off: null, minimal: null, xhigh: 'xhigh', max: 'max' } },
+    'gpt-6.1-terra': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } },
     'gpt-6-astra': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } },
-    'gpt-6-sol': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } },
-    'gpt-6-luna': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } },
-    'gpt-5.6-sol': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } },
-    'gpt-5.6-terra': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } },
-    'gpt-5.6-luna': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } }
+    'gpt-6-luna': { thinking: { minimal: null, xhigh: 'xhigh', max: 'max' } }
   },
 
   /*
@@ -1879,13 +1991,6 @@ const THINKING_OVERRIDES = {
   xai: {
     // https://docs.x.ai/developers/grok-4-6
     'grok-4.6': { thinking: { minimal: null, xhigh: 'xhigh', max: null } }
-  },
-
-  // Preserve the verified effort constraints when these manual entries move upstream.
-  // https://www.volcengine.com/docs/82379/2121998
-  bytedance: {
-    'doubao-seed-2-0-pro-260215': { thinking: { xhigh: null, max: null } },
-    'doubao-seed-2-0-code-preview-260215': { thinking: { xhigh: null, max: null } }
   },
 
   /*
@@ -2175,23 +2280,25 @@ async function main() {
             ? pickImageModels(source.models)
             : item.group === 'embedding'
               ? pickEmbeddingModels(source.models)
-              : item.group === 'model3d'
-                ? pickModel3dModels(source.models)
-                : item.group === 'realtime'
-                  ? pickRealtimeModels(source.models)
-                  : item.group === 'video'
-                    ? pickVideoModels(source.models)
-                    : item.group === 'search'
-                      ? pickSearchModels(source.models)
-                      : item.group === 'judge'
-                        ? pickJudgeModels(source.models)
-                        : item.group === 'stt'
-                          ? pickSttModels(source.models)
-                          : pickModels(
-                              source.models,
-                              item.id,
-                              item.onlyMatchingProtocol && protocol
-                            )
+              : item.group === 'rerank'
+                ? pickRerankModels(source.models)
+                : item.group === 'model3d'
+                  ? pickModel3dModels(source.models)
+                  : item.group === 'realtime'
+                    ? pickRealtimeModels(source.models)
+                    : item.group === 'video'
+                      ? pickVideoModels(source.models)
+                      : item.group === 'search'
+                        ? pickSearchModels(source.models)
+                        : item.group === 'judge'
+                          ? pickJudgeModels(source.models)
+                          : item.group === 'stt'
+                            ? pickSttModels(source.models)
+                            : pickModels(
+                                source.models,
+                                item.id,
+                                item.onlyMatchingProtocol && protocol
+                              )
     const hasLogo = skipLogos
       ? existsSync(join(LOGO_DIR, `${item.id}.svg`))
       : isCheck

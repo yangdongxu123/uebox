@@ -290,6 +290,20 @@ describe('agentEventDispatcher', () => {
       expect(onToolResult).toHaveBeenLastCalledWith(
         expect.objectContaining({ result: '失败了', isError: true })
       )
+      expect(onToolResult.mock.lastCall?.[0]).not.toHaveProperty('changes')
+
+      // 失败的 task：显示错误文本，子任务写下的清单另外带上
+      const changes = [{ toolName: 'write_local_file', args: {}, risk: 'mutating', isError: false }]
+      bus.emit('agent-v3:tool-result', {
+        sessionId: SID,
+        toolName: 'task',
+        isError: true,
+        text: '模型出错',
+        details: { changes }
+      })
+      expect(onToolResult).toHaveBeenLastCalledWith(
+        expect.objectContaining({ result: '模型出错', isError: true, changes })
+      )
       unregisterAgentHandler(SID)
     })
   })
@@ -624,6 +638,26 @@ describe('agentEventDispatcher', () => {
         expect.objectContaining({
           type: 'warning',
           message: expect.stringMatching(/anthropic-2\/claude-opus-5-5.*stalled/)
+        })
+      )
+      unregisterAgentHandler(SID)
+    })
+
+    it('思考档位被降：说清是哪个模型、从哪一档降到哪一档', () => {
+      const onNotifyUsers = vi.fn()
+      registerAgentHandler({ sessionId: SID, chatSid: CHAT, onNotifyUsers })
+
+      bus.emit('agent-v3:thinking-downgraded', {
+        sessionId: SID,
+        model: 'Claude Opus 5.5',
+        from: 'max',
+        to: 'xhigh'
+      })
+
+      expect(onNotifyUsers).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'warning',
+          message: expect.stringMatching(/Claude Opus 5\.5.*max.*xhigh/)
         })
       )
       unregisterAgentHandler(SID)
@@ -1023,6 +1057,22 @@ describe('agentEventDispatcher', () => {
       })
 
       expect(usePendingApprovalsStore().current?.allowForever).toBe(true)
+    })
+
+    it('按对象审批的对象原样带进队列（操作电脑的卡片要写程序名和发送至）', () => {
+      const scope = { key: 'computer:mygame.exe', label: 'MyGame.exe', recipient: 'Box Plan' }
+      bus.emit('agent-v3:approval-required', {
+        sessionId: SID,
+        toolCallId: 'call-1',
+        toolName: 'get_window_state',
+        namespace: 'computer',
+        risk: 'safe',
+        args: { pid: 1, window_id: 2 },
+        allowAlways: true,
+        scope
+      })
+
+      expect(usePendingApprovalsStore().current?.scope).toEqual(scope)
     })
   })
 })

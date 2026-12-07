@@ -57,11 +57,18 @@ import { sanitizeRenderedHtml } from '@renderer/utils/sanitizeHtml'
 import { copyImageToClipboard, downloadImage } from '@renderer/utils/imageBlob'
 import { useGlobalAudioStore } from '@renderer/store/modules/globalAudio'
 import { openImageViewer } from '@renderer/services/imageViewer'
-import { buildImageHtml, buildVideoHtml, createMediaPreviewRule } from './markdownMediaPreview'
-import { buildPathLinkHtml, createPathLinkRule } from './markdownPathLinks'
+import {
+  buildImageHtml,
+  buildVideoHtml,
+  createMediaPreviewRule,
+  markdownImageUrl
+} from './markdownMediaPreview'
+import { buildPathLinkHtml, createPathLinkRule, installLocalLinkSupport } from './markdownPathLinks'
 import ContextMenu from '@renderer/components/ContextMenu/ContextMenu.vue'
 import { openFilePath, useFilePathMenu } from '@renderer/composables/useFilePathMenu'
 import { createLatestValueScheduler } from './latestValueScheduler'
+import { useOpenInBrowser } from '../composables/useOpenInBrowser'
+import { opensInBrowserPane } from '../../../../../shared/localPreview'
 
 const { t } = useI18n()
 
@@ -164,7 +171,7 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
 
   // 将图片包裹在容器中，添加复制和下载按钮
   return buildImageHtml({
-    src,
+    src: markdownImageUrl(src),
     alt: token.content,
     copyLabel: t('assistant.markdownRenderer.copyImage'),
     downloadLabel: t('assistant.markdownRenderer.downloadImage')
@@ -218,6 +225,9 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
   }
   return originalLinkOpen(tokens, idx, options, env, self)
 }
+
+// 指向本地文件的 Markdown 链接（[index.html](C:/x/index.html)）按路径链接处理
+installLocalLinkSupport(md)
 
 // 内容长度限制 (500KB - 支持大型 PDF 文档)
 const MAX_CONTENT_LENGTH = 500000
@@ -419,7 +429,11 @@ const activePath = ref('')
 const pathMenuMounted = ref(false)
 const pathMenuRef = ref<{ show: (x: number, y: number) => void } | null>(null)
 
-const { menuItems: pathMenuItems, runFilePathAction } = useFilePathMenu()
+const openInBrowser = useOpenInBrowser()
+const { menuItems: pathMenuItems, runFilePathAction } = useFilePathMenu({
+  path: activePath,
+  openInBrowser
+})
 
 /**
  * 右键正文里的路径时弹出菜单
@@ -457,7 +471,9 @@ function onClick(e: MouseEvent): void {
   if (pathEl?.dataset.fsPath) {
     e.preventDefault()
     e.stopPropagation()
-    void openFilePath(pathEl.dataset.fsPath)
+    const path = pathEl.dataset.fsPath
+    // 网页、PDF、图片、音视频在这条对话的浏览器面板里看，其余交给系统
+    void (openInBrowser && opensInBrowserPane(path) ? openInBrowser(path) : openFilePath(path))
     return
   }
   const isCopy = target && target.classList.contains('copy')

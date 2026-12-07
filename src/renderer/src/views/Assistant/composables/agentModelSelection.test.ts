@@ -27,6 +27,58 @@ function settings(overrides: Partial<SettingsView> = {}): SettingsView {
 }
 
 describe('buildAgentModelCatalog', () => {
+  it('套餐按协议分出的两个对话来源合成一组，选项各带各的来源', () => {
+    const plan = { displayName: 'Box Plan', kind: 'chat' as const }
+    const catalog = buildAgentModelCatalog(
+      settings({
+        providers: [
+          provider({ ...plan, id: 'creator-plan', models: [{ id: 'uebox-chat' }] }),
+          provider({
+            ...plan,
+            id: 'creator-plan-anthropic',
+            protocol: 'anthropic-messages',
+            models: [{ id: 'claude-sonnet-5-5' }]
+          }),
+          provider()
+        ]
+      })
+    )
+    expect(catalog.groups.map((group) => group.providerName)).toEqual(['Box Plan', 'OpenAI'])
+    expect(catalog.groups[0]!.options.map((o) => o.providerId)).toEqual([
+      'creator-plan',
+      'creator-plan-anthropic'
+    ])
+  })
+
+  it('同一个中转站按接口拆出的来源合成一组，组名用主机名，不带「· Anthropic」', () => {
+    const catalog = buildAgentModelCatalog(
+      settings({
+        providers: [
+          provider({
+            id: 'relay-token-x-ai-claude',
+            displayName: 'token.x.ai · Anthropic',
+            protocol: 'anthropic-messages',
+            baseUrl: 'https://token.x.ai',
+            models: [{ id: 'claude-opus-5-5' }]
+          }),
+          provider(),
+          provider({
+            id: 'relay-token-x-ai',
+            displayName: 'token.x.ai',
+            protocol: 'openai-completions',
+            baseUrl: 'https://token.x.ai/v1',
+            models: [{ id: 'glm-5.4' }]
+          })
+        ]
+      })
+    )
+    expect(catalog.groups.map((group) => group.providerName)).toEqual(['token.x.ai', 'OpenAI'])
+    expect(catalog.groups[0]!.options.map((o) => [o.providerId, o.fullLabel])).toEqual([
+      ['relay-token-x-ai-claude', 'claude-opus-5-5 · token.x.ai'],
+      ['relay-token-x-ai', 'glm-5.4 · token.x.ai']
+    ])
+  })
+
   it('只列对话 Provider，并按 Provider 分组保留模型身份', () => {
     const value = settings({
       providers: [
